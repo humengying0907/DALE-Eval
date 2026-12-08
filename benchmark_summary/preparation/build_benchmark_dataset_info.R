@@ -1,34 +1,12 @@
-# Build unified dataset/cell-type annotation for performance summaries.
-#
-# Notebook-style workflow:
-#   1. Edit the settings block if the dataset/tissue map changes.
-#   2. Source or run this script from repo root or benchmark_summary/preparation/.
-#   3. Inspect DALE_Eval/configs/benchmark_dataset_info.txt.
-#
-# Output:
-#   DALE_Eval/configs/benchmark_dataset_info.txt
-#
-# Columns:
-#   dataset, cell_type_raw, cell_type, ct_abundance, transcript_abundance,
-#   sample_size, n_eval_samples_meancpm, n_eval_samples_sumcount_cpm,
-#   n_truth_genes, n_genes_indep_ref, n_genes_truth_indep_ref_overlap,
-#   n_eval_genes_meancpm, n_eval_genes_sumcount_cpm, tissue
 
-## ---------------------------------------------------------------------------
-## Settings
-## ---------------------------------------------------------------------------
+# Summarize benchmark dataset characteristics and cell-type features
 
-repo_root_candidates <- unique(normalizePath(
-  c(".", "..", "../.."),
-  mustWork = FALSE
-))
-repo_root_matches <- repo_root_candidates[
-  file.exists(file.path(repo_root_candidates, "Benchmarking_obj"))
-]
-if (length(repo_root_matches) == 0L) {
-  stop("Run from repo root or benchmark_summary/preparation/")
-}
-repo_root <- normalizePath(repo_root_matches[[1]])
+repository_helper = file.path(
+  c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
+)
+source(repository_helper[file.exists(repository_helper)][1L])
+repo_root = find_repo_root()
+rm(repository_helper)
 
 output_path <- file.path(
   repo_root,
@@ -93,20 +71,6 @@ tumor_lineage_alias <- c(
 ## Small Helpers
 ## ---------------------------------------------------------------------------
 
-read_numeric_matrix <- function(path, required = TRUE) {
-  if (!file.exists(path)) {
-    if (required) {
-      stop("Missing matrix: ", path)
-    }
-    return(NULL)
-  }
-
-  x <- read.delim(path, sep = "\t", check.names = FALSE, row.names = 1)
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
-  x
-}
-
 validate_gene_names <- function(genes, label) {
   if (length(genes) == 0L) {
     stop(label, ": no genes found")
@@ -129,7 +93,7 @@ validate_gene_names <- function(genes, label) {
   genes
 }
 
-read_matrix_gene_names <- function(path, sep) {
+read_validated_gene_names <- function(path, sep) {
   if (!file.exists(path)) {
     stop("Missing gene matrix: ", path)
   }
@@ -152,15 +116,7 @@ read_matrix_gene_names <- function(path, sep) {
     stop("Expected a row-name column and at least one data column: ", path)
   }
 
-  matrix_stub <- read.delim(
-    path,
-    sep = sep,
-    check.names = FALSE,
-    row.names = 1,
-    colClasses = c("character", rep("NULL", n_fields - 1L))
-  )
-
-  validate_gene_names(rownames(matrix_stub), path)
+  validate_gene_names(read_matrix_gene_names(path, sep = sep), path)
 }
 
 read_truth_gene_universe <- function(dataset_root, dataset_name) {
@@ -175,10 +131,10 @@ read_truth_gene_universe <- function(dataset_root, dataset_name) {
     stop(dataset_name, ": no CTSE truth matrices found under ", truth_root)
   }
 
-  truth_genes <- read_matrix_gene_names(truth_paths[[1]], sep = "\t")
+  truth_genes <- read_validated_gene_names(truth_paths[[1]], sep = "\t")
   if (length(truth_paths) > 1L) {
     for (truth_path in truth_paths[-1]) {
-      genes <- read_matrix_gene_names(truth_path, sep = "\t")
+      genes <- read_validated_gene_names(truth_path, sep = "\t")
       if (!setequal(genes, truth_genes)) {
         stop(
           dataset_name,
@@ -197,12 +153,7 @@ read_indep_ref_assignments <- function(path) {
     stop("Missing independent-reference assignments: ", path)
   }
 
-  assignments <- read.delim(
-    path,
-    sep = "\t",
-    stringsAsFactors = FALSE,
-    check.names = FALSE
-  )
+  assignments <- read_repository_table(path)
   required_cols <- c("dataset", "indep_ref")
   missing_cols <- setdiff(required_cols, colnames(assignments))
   if (length(missing_cols) > 0L) {
@@ -260,7 +211,7 @@ count_evaluable_genes <- function(dataset_root,
   setNames(as.integer(counts), cell_types)
 }
 
-read_matrix_sample_names <- function(path, required = FALSE) {
+read_dataset_sample_names <- function(path, required = FALSE) {
   if (!file.exists(path)) {
     if (required) {
       stop("Missing matrix: ", path)
@@ -268,14 +219,7 @@ read_matrix_sample_names <- function(path, required = FALSE) {
     return(NULL)
   }
 
-  matrix_header <- read.delim(
-    path,
-    sep = "	",
-    check.names = FALSE,
-    row.names = 1,
-    nrows = 1
-  )
-  colnames(matrix_header)
+  read_matrix_sample_names(path)
 }
 
 count_truth_eval_samples <- function(truth_path,
@@ -287,7 +231,7 @@ count_truth_eval_samples <- function(truth_path,
     return(NA_integer_)
   }
 
-  truth_samples <- read_matrix_sample_names(truth_path, required = FALSE)
+  truth_samples <- read_dataset_sample_names(truth_path, required = FALSE)
   if (is.null(truth_samples)) {
     return(NA_integer_)
   }
@@ -310,12 +254,7 @@ read_test_samples <- function(path) {
     stop("Missing sample split: ", path)
   }
 
-  split <- read.delim(path, sep = "\t", check.names = FALSE)
-  required_cols <- c("group", "sampleIDs")
-  missing_cols <- setdiff(required_cols, colnames(split))
-  if (length(missing_cols) > 0L) {
-    stop("sample_split.txt missing columns: ", paste(missing_cols, collapse = ", "))
-  }
+  split <- read_sample_split(path)
 
   samples <- split$sampleIDs[split$group == "test"]
   samples[!is.na(samples) & samples != ""]
@@ -375,7 +314,7 @@ for (i in seq_len(nrow(dataset_tissue))) {
     stop(dataset_name, ": expected exactly one independent-reference assignment")
   }
   indep_ref <- ref_assignment$indep_ref[[1]]
-  indep_ref_genes <- read_matrix_gene_names(
+  indep_ref_genes <- read_validated_gene_names(
     file.path(
       repo_root,
       "Indep_scReference",

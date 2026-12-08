@@ -309,14 +309,7 @@ direct_ctse_de_read_runtime <- function(path) {
     colnames(empty) <- columns
     return(as.data.frame(empty, stringsAsFactors = FALSE))
   }
-  runtime <- read.delim(
-    path,
-    sep = "\t",
-    stringsAsFactors = FALSE,
-    check.names = FALSE,
-    colClasses = "character",
-    na.strings = character()
-  )
+  runtime <- read_repository_table(path, colClasses = "character", na.strings = character())
   ctse_de_require_columns(runtime, columns, "direct CTS-DE runtime table")
   runtime[, columns, drop = FALSE]
 }
@@ -530,14 +523,7 @@ direct_ctse_de_write_bmind_status <- function(status, chunk_dir) {
 }
 
 direct_ctse_de_read_bmind_table <- function(path) {
-  read.delim(
-    path,
-    sep = "\t",
-    stringsAsFactors = FALSE,
-    check.names = FALSE,
-    colClasses = "character",
-    na.strings = "NA"
-  )
+  read_repository_table(path, colClasses = "character", na.strings = "NA")
 }
 
 direct_ctse_de_bmind_run_is_compatible <- function(
@@ -960,14 +946,7 @@ direct_ctse_de_read_enigma_reference <- function(paths) {
     stop("Expected one ENIGMA reference in: ", paths$ref_dir)
   }
   separator <- if (grepl("\\.csv$", existing)) "," else "\t"
-  values <- read.delim(
-    existing,
-    sep = separator,
-    row.names = 1L,
-    check.names = FALSE
-  )
-  values <- as.matrix(values)
-  storage.mode(values) <- "double"
+  values <- read_numeric_matrix(existing, sep = separator)
   if (any(!is.finite(values))) {
     stop("ENIGMA reference contains non-finite values: ", existing)
   }
@@ -1022,7 +1001,7 @@ direct_ctse_de_enigma_output_names <- function(cell_types, paths, repo_root) {
 direct_ctse_de_prepare_enigma_inputs <- function(
   prepared,
   config,
-  repo_root = ctse_de_find_repo_root()
+  repo_root = find_repo_root()
 ) {
   paths <- resolve_deconv_paths(prepared$dataset, config$config_id, repo_root)
   reference <- direct_ctse_de_read_enigma_reference(paths)

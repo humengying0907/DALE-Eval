@@ -1,25 +1,15 @@
 ############# Matrix readers #############
 
-read_tsv_matrix <- function(path) {
-  x <- read.delim(path, sep = "\t", check.names = FALSE, row.names = 1)
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
-  x[is.na(x)] <- 0
-  x
-}
-
 read_delim_matrix <- function(path, sep, label, row_names = TRUE) {
   if (!file.exists(path)) {
     stop(label, " not found: ", path)
   }
-  x <- read.delim(
-    path,
-    sep = sep,
-    check.names = FALSE,
-    row.names = if (isTRUE(row_names)) 1 else NULL
-  )
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
+  if (isTRUE(row_names)) {
+    x <- read_numeric_matrix(path, sep = sep)
+  } else {
+    x <- as.matrix(read_repository_table(path, sep = sep, row.names = NULL))
+    storage.mode(x) <- "numeric"
+  }
   x[is.na(x)] <- 0
   x
 }
@@ -28,13 +18,6 @@ read_reference_matrix <- function(ref_dir, basenames, label) {
   path <- ref_file(ref_dir, basenames, label)
   sep <- if (grepl("\\.csv$", path)) "," else "\t"
   read_delim_matrix(path, sep = sep, label = label, row_names = TRUE)
-}
-
-read_bulk <- function(paths) {
-  if (!file.exists(paths$bulk_path)) {
-    stop("Bulk input not found: ", paths$bulk_path)
-  }
-  read_tsv_matrix(paths$bulk_path)
 }
 
 normalize_counts_to_cpm <- function(counts) {
@@ -209,7 +192,7 @@ resolve_instaprism_fraction_path <- function(paths, repo_root = find_repo_root()
 
   source_bulk_input <- default_paths$config$bulk_input[[1]]
   config_path <- file.path(repo_root, "DALE_Eval", "configs", "deconv_configs.txt")
-  configs <- read.delim(config_path, sep = "	", stringsAsFactors = FALSE, check.names = FALSE)
+  configs <- read_repository_table(config_path)
   candidate_configs <- configs[
     configs$bulk_input == source_bulk_input &
       tolower(configs$bulk_normalization) == "cpm" &
@@ -248,20 +231,6 @@ resolve_frac_input_path <- function(paths, repo_root = find_repo_root()) {
   paths$frac_path
 }
 
-read_frac_for_method <- function(paths, repo_root = find_repo_root()) {
-  frac_path <- resolve_frac_input_path(paths, repo_root = repo_root)
-  if (!file.exists(frac_path)) {
-    stop(
-      "Fraction input not found for config_id=", paths$config_id,
-      " frac_input=", paths$config$frac_input[[1]],
-      ". Resolved path: ", frac_path
-    )
-  }
-  read_tsv_matrix(frac_path)
-}
-
-
-
 ############# Sample restriction #############
 
 restrict_to_test_samples <- function(bulk, paths, frac = NULL, use_test_samples = TRUE) {
@@ -282,12 +251,7 @@ restrict_to_test_samples <- function(bulk, paths, frac = NULL, use_test_samples 
     stop("use_test_samples=true but sample split file not found: ", sample_split_path)
   }
 
-  sample_split <- read.delim(sample_split_path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-  required_cols <- c("group", "sampleIDs")
-  missing_cols <- setdiff(required_cols, colnames(sample_split))
-  if (length(missing_cols) > 0) {
-    stop("sample_split.txt missing columns: ", paste(missing_cols, collapse = ", "))
-  }
+  sample_split <- read_sample_split(sample_split_path)
 
   test_samples <- sample_split$sampleIDs[tolower(sample_split$group) == "test"]
   test_samples <- unique(test_samples[!is.na(test_samples) & nzchar(test_samples)])
@@ -357,7 +321,7 @@ safe_cell_type_filename <- function(cell_type) {
 message_existing_method_output <- function(paths, method) {
   method_dir <- file.path(paths$output_dir, method)
   if (dir.exists(method_dir) && length(list.files(method_dir, all.files = FALSE, no.. = TRUE)) > 0) {
-    message(
+    runner_message(
       "  overwrite note: existing ", method,
       " outputs found for this config; files in ", method_dir,
       " may be overwritten"
@@ -410,7 +374,7 @@ write_method_fraction <- function(frac, paths, method, name = "InstaPrismfrac", 
 
 ############# Runtime logging #############
 
-message <- function(..., domain = NULL, appendLF = TRUE) {
+runner_message <- function(..., domain = NULL, appendLF = TRUE) {
   base::message(..., domain = domain, appendLF = appendLF)
   log_path <- getOption("ctse.message_log_path", "")
   if (nzchar(log_path)) {
@@ -512,8 +476,8 @@ start_message_log <- function(log_path) {
   out_con <- file(log_path, open = "at")
   options(ctse.message_log_path = log_path)
   sink(out_con, split = TRUE)
-  message("message_log: ", log_path)
-  message("command: ", format_runner_command())
+  runner_message("message_log: ", log_path)
+  runner_message("command: ", format_runner_command())
   closed <- FALSE
   function() {
     if (closed) {
@@ -552,7 +516,7 @@ read_runtime_log <- function(paths) {
     return(out)
   }
 
-  out <- read.delim(paths$runtime_path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE, na.strings = character())
+  out <- read_repository_table(paths$runtime_path, na.strings = character())
   missing_cols <- setdiff(cols, colnames(out))
   for (col in missing_cols) {
     out[[col]] <- ""
@@ -715,7 +679,7 @@ read_method_default_extra_configs <- function(repo_root = find_repo_root()) {
   if (!file.exists(path)) {
     stop("Method default extra config file not found: ", path)
   }
-  out <- read.delim(path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE, na.strings = character())
+  out <- read_repository_table(path, na.strings = character())
   required <- c("method", "extra_arg", "default_value", "value_type")
   missing <- setdiff(required, colnames(out))
   if (length(missing) > 0) {

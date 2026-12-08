@@ -85,27 +85,11 @@ read_scitd_expression_matrix <- function(
     stop("Missing expression matrix: ", path)
   }
 
-  connection <- if (grepl("\\.gz$", path, ignore.case = TRUE)) {
-    gzfile(path, open = "rt")
-  } else {
-    file(path, open = "rt")
-  }
-  on.exit(try(close(connection), silent = TRUE), add = TRUE)
-
-  values <- read.delim(
-    connection,
-    header = TRUE,
-    row.names = 1,
-    check.names = FALSE,
-    stringsAsFactors = FALSE
-  )
+  values <- suppressWarnings(read_numeric_matrix(path))
 
   if (nrow(values) == 0 || ncol(values) == 0) {
     stop("Expression matrix has zero rows or columns: ", path)
   }
-
-  values <- as.matrix(values)
-  suppressWarnings(storage.mode(values) <- "double")
 
   if (
     is.null(rownames(values)) ||
@@ -184,20 +168,7 @@ read_scitd_test_samples <- function(dataset, repo_root = find_repo_root()) {
     stop("Missing sample split file: ", split_path)
   }
 
-  sample_split <- read.delim(
-    split_path,
-    header = TRUE,
-    check.names = FALSE,
-    stringsAsFactors = FALSE
-  )
-  required_cols <- c("group", "sampleIDs")
-  missing_cols <- setdiff(required_cols, colnames(sample_split))
-  if (length(missing_cols) > 0) {
-    stop(
-      "sample_split.txt missing columns: ",
-      paste(missing_cols, collapse = ", ")
-    )
-  }
+  sample_split <- read_sample_split(split_path)
 
   group <- tolower(trimws(as.character(sample_split$group)))
   samples <- as.character(sample_split$sampleIDs[group == "test"])

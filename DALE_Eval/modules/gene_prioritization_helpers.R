@@ -67,15 +67,7 @@ read_gene_prioritization_matrix <- function(path, label) {
   if (!file.exists(path)) {
     stop(label, " not found: ", path)
   }
-  x <- read.delim(
-    path,
-    sep = "\t",
-    row.names = 1,
-    check.names = FALSE,
-    stringsAsFactors = FALSE
-  )
-  x <- as.matrix(x)
-  suppressWarnings(storage.mode(x) <- "double")
+  x <- suppressWarnings(read_numeric_matrix(path))
   if (
     nrow(x) == 0L ||
       ncol(x) == 0L ||

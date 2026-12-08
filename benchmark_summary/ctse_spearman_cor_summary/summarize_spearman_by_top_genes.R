@@ -1,272 +1,244 @@
-# Summarize method Spearman correlations by limma top-gene groups.
-#
-# Notebook-style workflow:
-#   1. Edit dataset_include/config_include in Settings.
-#   2. Source or run this script from repo root or benchmark_summary/ctse_spearman_cor_summary/.
-#   3. Inspect summary_list; the final saveRDS line can be commented out for inspection-only runs.
-#
-# The output object is:
-#   summary_list[[dataset]]
-#
-# Each element is a long table with one row per method/cell_type/group/config/truth.
-# Matching bulk baseline averages are repeated as annotation columns.
 
-## ---------------------------------------------------------------------------
-## Settings
-## ---------------------------------------------------------------------------
+# Summarize CTSE methods and bulk baselines by limma top-gene groups
 
+# top N genes are ranked by decreasing cell-type-specific limma statistics in limma_top_genes.csv from the reference used for each setting
 # config01, config02 → independent-reference limma rankings
 # config07, config08, config09 → self-reference limma rankings
-# n_genes: top n genes overlap with method output, after removing genes marked as non-evaluable by the acceptable-NA mask
-# n_constant_genes: among n_genes, genes with Spearman_cor = NA
-# n_eval_samples: testing samples present in the matching CTSE truth with truth fraction > 0.001;
-#                 it depends on dataset/cell type/truth type, not method or top-n group
-#                 (meancpm uses truth_cellfrac; sumcount_cpm uses truth_transcriptfrac)
-# An acceptable NA is a gene correlation that is undefined for a truth-side reason and therefore should not penalize the method
-# For a gene × cell type, the mask marks acceptable NA = 1 when:
-# - Fewer than 10 test samples have the corresponding fraction > 0.001, or
-# - Truth CTSE is constant across those eligible test samples.
+# all_genes uses each method or baseline correlation table's own gene rows
+# n_genes_evaluable: selected genes present in the method output, after removing genes marked as non-evaluable by the acceptable-NA mask (can also be interpreted as method output + truth-side evaluable)
+# n_genes_used_for_avg_cor: evaluable genes with non-NA Spearman correlations, used to calculate avg_cor with mean(..., na.rm = TRUE)
+# n_eval_samples: test samples present in the matching truth CTSE with truth fraction >0.001, independent of method and gene group
+# truth fraction means truth_cellfrac for meancpm and truth_transcriptfrac for sumcount_cpm
+# acceptable-NA mask = 1 when fewer than 10 eligible samples are available or truth expression is constant; these genes are excluded
+# check benchmark_summary/preparation/build_cor_na_acceptable_mask.R for details
+# masks: Benchmarking_obj/<dataset>/evaluation_metadata/cor_na_acceptable_mask/cor_na_acceptable_mask_truth-<truth_type>.txt
+# note: bulk_truthFrac_regressed is identical between config07 and config09
 
-repo_root_candidates <- unique(normalizePath(
-  c(".", "..", "../.."),
-  mustWork = FALSE
-))
-repo_root_matches <- repo_root_candidates[
-  file.exists(file.path(repo_root_candidates, "Benchmarking_obj"))
+## settings ----
+
+dataset_include = c(
+  "BRCA_Bassez2021",
+  "CRC_Pelka2021",
+  "LUAD_Kim2020",
+  "PBMC_1k1k",
+  "PBMC_Perez2022",
+  "PBMC_refined_1k1k",
+  "PBMC_refined_Perez2022",
+  "ROSMAP_AD430_Mathys2023",
+  "ROSMAP_AD92_Xiong2023"
+)
+
+config_include = c("config01", "config02", "config07", "config08", "config09")
+
+method_include = c(
+  "InstaPrism",
+  "BLUE",
+  "scTAPE",
+  "CIBERSORTx",
+  "ENIGMAL2",
+  "ENIGMAtrace",
+  "bMIND",
+  "TCA",
+  "Unico",
+  "EPICunmix",
+  "bulk",
+  "bulk_truthFrac_regressed",
+  "bulk_InstaPrismFrac_regressed"
+)
+
+# Only the expected truth type from eval_configs.txt is used for each config.
+truth_type_include = c("meancpm", "sumcount_cpm")
+top_n_values = c(10L, 30L, 100L, 300L, 1000L, 3000L, 10000L)
+
+
+## paths and configuration ----
+
+repository_helper = file.path(
+  c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
+)
+source(repository_helper[file.exists(repository_helper)][1L])
+repo_root = find_repo_root()
+rm(repository_helper)
+
+source_repository_module("config_helpers.R", repo_root = repo_root)
+source_repository_module("performance_summary_helpers.R", repo_root = repo_root)
+
+dataset_info = read_benchmark_dataset_info(repo_root)
+
+deconv_configs = read_repository_table(file.path(repo_root, "DALE_Eval", "configs", "deconv_configs.txt"))
+eval_configs = read_repository_table(file.path(repo_root, "DALE_Eval", "configs", "eval_configs.txt"))
+
+config_rows = deconv_configs[
+  match(config_include, deconv_configs$config_id),
+  ,
+  drop = FALSE
 ]
-if (length(repo_root_matches) == 0L) {
-  stop(
-    "Run from repo root or ",
-    "benchmark_summary/ctse_spearman_cor_summary/"
-  )
+eval_rows = eval_configs[
+  match(config_include, eval_configs$config_id),
+  ,
+  drop = FALSE
+]
+
+if (anyNA(config_rows$config_id) || anyNA(eval_rows$expected_truth_type)) {
+  stop("Selected configs must exist in deconv_configs.txt and eval_configs.txt")
 }
-repo_root <- normalizePath(repo_root_matches[[1]])
 
-# Set either value to NULL to summarize all available datasets/configs.
-# Keep the defaults small for quick notebook testing.
-#dataset_include <- c("BRCA_Bassez2021")
-#config_include <- c("config01",'config02')
-
-dataset_include = NULL
-config_include = NULL
-
-# Optional filters. Set to NULL to include all available methods/truth types.
-method_include <- NULL
-truth_type_include <- NULL
-
-top_n_values <- c(10L, 30L, 100L, 300L, 1000L, 3000L, 10000L)
-
-## ---------------------------------------------------------------------------
-## Setup
-## ---------------------------------------------------------------------------
-
-source(file.path(repo_root, "DALE_Eval", "modules", "config_helpers.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "performance_summary_helpers.R"))
-
-dataset_info <- read_benchmark_dataset_info(repo_root)
-
-eval_sample_col_by_truth <- c(
+eval_sample_col_by_truth = c(
   meancpm = "n_eval_samples_meancpm",
   sumcount_cpm = "n_eval_samples_sumcount_cpm"
 )
-required_eval_sample_cols <- unname(eval_sample_col_by_truth)
-missing_eval_sample_cols <- setdiff(
-  required_eval_sample_cols,
-  colnames(dataset_info)
+baseline_columns = c(
+  bulk = "baseline_bulk_id",
+  bulk_truthFrac_regressed = "baseline_truthFrac_regressed_id",
+  bulk_InstaPrismFrac_regressed = "baseline_InstaPrismFrac_regressed_id"
 )
-if (length(missing_eval_sample_cols) > 0L) {
-  stop(
-    "benchmark_dataset_info.txt missing evaluation-sample columns: ",
-    paste(missing_eval_sample_cols, collapse = ", "),
-    ". Regenerate it with benchmark_summary/preparation/",
-    "build_benchmark_dataset_info.R."
-  )
-}
+ctse_methods = setdiff(method_include, names(baseline_columns))
+benchmark_root = file.path(repo_root, "Benchmarking_obj")
 
-deconv_config_path <- file.path(repo_root, "DALE_Eval", "configs", "deconv_configs.txt")
-deconv_configs <- read.delim(deconv_config_path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
 
-required_config_cols <- c("config_id", "bulk_input", "bulk_scale", "bulk_normalization", "frac_input", "refType")
-missing_config_cols <- setdiff(required_config_cols, colnames(deconv_configs))
-if (length(missing_config_cols) > 0L) {
-  stop("deconv_configs.txt missing columns: ", paste(missing_config_cols, collapse = ", "))
-}
+## summarize selected dataset/config/method results ----
 
-benchmark_root <- file.path(repo_root, "Benchmarking_obj")
-datasets <- sort(list.dirs(benchmark_root, full.names = FALSE, recursive = FALSE))
-datasets <- datasets[file.exists(file.path(benchmark_root, datasets, "deconv_performance"))]
+summary_list = setNames(vector("list", length(dataset_include)), dataset_include)
 
-if (!is.null(dataset_include)) {
-  datasets <- intersect(datasets, dataset_include)
-}
-
-if (length(datasets) == 0L) {
-  stop("No datasets selected")
-}
-
-summary_list <- list()
-
-## ---------------------------------------------------------------------------
-## Build Dataset-Level Summary Tables
-## ---------------------------------------------------------------------------
-
-for (dataset_name in datasets) {
+for (dataset_name in dataset_include) {
   message("Dataset: ", dataset_name)
 
-  config_rows <- deconv_configs
-  if (!is.null(config_include)) {
-    config_rows <- config_rows[config_rows$config_id %in% config_include, , drop = FALSE]
-  }
-
-  dataset_tables <- list()
+  dataset_tables = list()
+  dataset_annotation = dataset_info[
+    dataset_info$dataset == dataset_name,
+    ,
+    drop = FALSE
+  ]
 
   for (i in seq_len(nrow(config_rows))) {
-    config_row <- config_rows[i, , drop = FALSE]
-    config_id <- config_row$config_id[[1]]
-    slug <- config_slug(config_row)
+    config_row = config_rows[i, , drop = FALSE]
+    eval_row = eval_rows[i, , drop = FALSE]
+    config_id = config_row$config_id[[1]]
+    truth_type = eval_row$expected_truth_type[[1]]
 
-    performance_dirs <- find_performance_dirs_for_config(
-      dataset = dataset_name,
-      config_row = config_row,
-      truth_type_include = truth_type_include,
-      repo_root = repo_root
-    )
-
-    if (nrow(performance_dirs) == 0L) {
+    if (!truth_type %in% truth_type_include) {
       next
     }
 
-    for (j in seq_len(nrow(performance_dirs))) {
-      performance_dir <- performance_dirs$performance_dir[[j]]
-      truth_type <- performance_dirs$truth_type[[j]]
-      cor_dir <- file.path(performance_dir, "spearman_cor")
+    cor_dir = file.path(
+      benchmark_root,
+      dataset_name,
+      "deconv_performance",
+      paste0(config_slug(config_row), "__truth-", truth_type),
+      "spearman_cor"
+    )
+    if (!dir.exists(cor_dir)) {
+      message("  skip ", config_id, ": no standard method Spearman directory")
+      next
+    }
 
-      if (!dir.exists(cor_dir)) {
-        next
-      }
+    method_paths = setNames(
+      file.path(cor_dir, paste0(ctse_methods, ".txt")),
+      ctse_methods
+    )
+    baseline_ids = unlist(
+      eval_row[, unname(baseline_columns), drop = FALSE],
+      use.names = FALSE
+    )
+    baseline_paths = setNames(
+      file.path(
+        benchmark_root,
+        dataset_name,
+        "deconv_performance",
+        "bulk_baseline",
+        "spearman_cor",
+        paste0("truth-", truth_type, "__", baseline_ids, ".txt")
+      ),
+      names(baseline_columns)
+    )
 
-      cor_files <- sort(list.files(cor_dir, pattern = "\\.txt$", full.names = TRUE))
-      if (length(cor_files) == 0L) {
-        next
-      }
+    cor_paths = c(method_paths, baseline_paths)
+    cor_paths = cor_paths[method_include]
+    cor_paths = cor_paths[file.exists(cor_paths)]
+    if (length(cor_paths) == 0L) {
+      message("  skip ", config_id, ": no selected correlation files")
+      next
+    }
 
-      methods <- sub("\\.txt$", "", basename(cor_files))
-      if (!is.null(method_include)) {
-        keep <- methods %in% method_include
-        cor_files <- cor_files[keep]
-        methods <- methods[keep]
-      }
+    message(
+      "  ", config_id, " / ", truth_type, " / methods: ",
+      paste(names(cor_paths), collapse = ", ")
+    )
+    missing_methods = setdiff(method_include, names(cor_paths))
+    if (length(missing_methods) > 0L) {
+      message("    missing files skipped: ", paste(missing_methods, collapse = ", "))
+    }
 
-      if (length(cor_files) == 0L) {
-        next
-      }
+    mask = read_cor_na_acceptable_mask(
+      dataset = dataset_name,
+      truth_type = truth_type,
+      repo_root = repo_root
+    )
+    all_cell_types = sort(unique(unlist(lapply(cor_paths, function(path) {
+      colnames(read_summary_numeric_matrix(path, required = TRUE))
+    }))))
+    top_groups_by_cell_type = build_top_gene_groups_by_cell_type(
+      dataset = dataset_name,
+      config_row = config_row,
+      cell_types_raw = all_cell_types,
+      top_n_values = top_n_values,
+      repo_root = repo_root
+    )
 
-      mask <- read_cor_na_acceptable_mask(
+    for (method_name in names(cor_paths)) {
+      table_one = summarize_spearman_file(
         dataset = dataset_name,
-        truth_type = truth_type,
-        repo_root = repo_root
-      )
-
-      all_cell_types <- sort(unique(unlist(lapply(cor_files, function(path) {
-        colnames(read_summary_numeric_matrix(path, required = TRUE))
-      }), use.names = FALSE)))
-
-      top_groups_by_cell_type <- build_top_gene_groups_by_cell_type(
-        dataset = dataset_name,
-        config_row = config_row,
-        cell_types_raw = all_cell_types,
-        top_n_values = top_n_values,
-        repo_root = repo_root
-      )
-
-      baseline_summary <- summarize_baselines_for_config(
-        dataset = dataset_name,
-        config_row = config_row,
-        truth_type = truth_type,
+        method = method_name,
+        cor_path = cor_paths[[method_name]],
         mask = mask,
+        config_id = config_id,
+        config_row = config_row,
+        truth_type = truth_type,
         dataset_info = dataset_info,
         top_groups_by_cell_type = top_groups_by_cell_type,
-        top_n_values = top_n_values,
-        repo_root = repo_root
+        top_n_values = top_n_values
       )
 
-      message("  ", config_id, " / ", truth_type, " / methods=", length(methods))
+      eval_sample_col = unname(eval_sample_col_by_truth[truth_type])
+      table_one$n_eval_samples = dataset_annotation[[eval_sample_col]][
+        match(table_one$cell_type, dataset_annotation$cell_type)
+      ]
 
-      for (k in seq_along(cor_files)) {
-        table_one <- summarize_spearman_file(
-          dataset = dataset_name,
-          method = methods[[k]],
-          cor_path = cor_files[[k]],
-          mask = mask,
-          config_id = config_id,
-          config_row = config_row,
-          truth_type = truth_type,
-          dataset_info = dataset_info,
-          top_groups_by_cell_type = top_groups_by_cell_type,
-          top_n_values = top_n_values
-        )
-
-        table_one <- merge(
-          table_one,
-          baseline_summary,
-          by = c("cell_type", "group"),
-          all.x = TRUE,
-          sort = FALSE
-        )
-
-        eval_sample_col <- unname(eval_sample_col_by_truth[truth_type])
-        if (is.na(eval_sample_col)) {
-          stop(
-            "No evaluation-sample column configured for truth_type: ",
-            truth_type
-          )
-        }
-        dataset_eval_info <- dataset_info[
-          dataset_info$dataset == dataset_name,
-          ,
-          drop = FALSE
-        ]
-        table_one$n_eval_samples <- dataset_eval_info[[eval_sample_col]][
-          match(table_one$cell_type, dataset_eval_info$cell_type)
-        ]
-
-        table_one <- table_one[, c(
-          "method",
-          "cell_type",
-          "group",
-          "avg_cor",
-          "avg_cor_with_NA_penalty",
-          "n_genes",
-          "n_constant_genes",
-          "n_eval_samples",
-          "avg_cor_bulk",
-          "avg_cor_bulk_truthFrac_regressed",
-          "avg_cor_bulk_InstaPrismFrac_regressed",
-          "refType",
-          "bulk_input",
-          "bulk_normalization",
-          "frac_input",
-          "config_id",
-          "truth_type"
-        )]
-
-        dataset_tables[[length(dataset_tables) + 1L]] <- table_one
-      }
+      table_one = table_one[, c(
+        "method",
+        "cell_type",
+        "group",
+        "avg_cor",
+        "avg_cor_with_NA_penalty",
+        "n_genes_evaluable",
+        "n_genes_used_for_avg_cor",
+        "n_eval_samples",
+        "refType",
+        "bulk_input",
+        "bulk_normalization",
+        "frac_input",
+        "config_id",
+        "truth_type"
+      )]
+      dataset_tables[[length(dataset_tables) + 1L]] = table_one
     }
   }
 
-  if (length(dataset_tables) == 0L) {
-    summary_list[[dataset_name]] <- data.frame()
+  summary_list[[dataset_name]] = if (length(dataset_tables) > 0L) {
+    dataset_summary = do.call(rbind, dataset_tables)
+    rownames(dataset_summary) = NULL
+    dataset_summary
   } else {
-    summary_list[[dataset_name]] <- do.call(rbind, dataset_tables)
-    rownames(summary_list[[dataset_name]]) <- NULL
+    data.frame()
   }
 }
 
 message("Built summary_list for ", length(summary_list), " dataset(s).")
-message("Example: summary_list[[1]]")
 
-summary_output_path <- file.path(
+
+## export ----
+
+summary_output_path = file.path(
   repo_root,
   "benchmark_summary",
   "ctse_spearman_cor_summary",

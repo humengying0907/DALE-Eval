@@ -8,6 +8,7 @@ suppressPackageStartupMessages({
 args0 <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args0, value = TRUE)
 run_dir <- if (length(file_arg) > 0) dirname(normalizePath(sub("^--file=", "", file_arg[[1]]))) else getwd()
+source(file.path(dirname(run_dir), "modules", "repository_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "config_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "runner_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "mapping_helpers.R"))
@@ -86,10 +87,10 @@ message_log_path <- method_message_log_path(paths, method_name)
 cleanup_message_log <- start_message_log(message_log_path)
 on.exit(cleanup_message_log(), add = TRUE)
 
-bulk_expr <- read_bulk(paths)
+bulk_expr <- read_numeric_matrix(paths$bulk_path)
 bulk_prep <- prepare_bulk_for_deconv(bulk_expr, paths, method = "ENIGMA")
 bulk_expr <- bulk_prep$bulk_expr
-frac <- read_frac_for_method(paths, repo_root = repo_root)
+frac <- read_numeric_matrix(resolve_frac_input_path(paths, repo_root = repo_root))
 sample_restriction <- restrict_to_test_samples(
   bulk_expr,
   paths,
@@ -128,27 +129,27 @@ if (!identical(colnames(ENIGMA_ref), colnames(frac))) {
   stop("ENIGMA reference and fraction cell types are not aligned after subsetting")
 }
 
-message("Running ENIGMA")
-message("  dataset: ", dataset)
-message("  config_id: ", config_id)
-message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
-message("  bulk_scale: ", bulk_scale)
-message("  bulk_normalization: ", bulk_normalization)
-message("  bulk_preparation: ", bulk_prep$action)
-message("  refType: ", refType)
-message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
-message("  ENIGMAmode: ", ENIGMAmode)
-message("  method: ", method_name)
-message("  use_test_samples: ", use_test_samples)
+runner_message("Running ENIGMA")
+runner_message("  dataset: ", dataset)
+runner_message("  config_id: ", config_id)
+runner_message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
+runner_message("  bulk_scale: ", bulk_scale)
+runner_message("  bulk_normalization: ", bulk_normalization)
+runner_message("  bulk_preparation: ", bulk_prep$action)
+runner_message("  refType: ", refType)
+runner_message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
+runner_message("  ENIGMAmode: ", ENIGMAmode)
+runner_message("  method: ", method_name)
+runner_message("  use_test_samples: ", use_test_samples)
 if (!is.null(n_core) && !is.na(n_core)) {
-  message("  note: ENIGMA does not use n_core; value is ignored")
+  runner_message("  note: ENIGMA does not use n_core; value is ignored")
 }
-message("  map_cell_types: ", map_cell_types)
-message("  model_tracker: ", model_tracker)
-message("  export_raw: ", export_raw)
-message("  reference_dim: ", nrow(ENIGMA_ref), " genes x ", ncol(ENIGMA_ref), " cell types")
-message("Starting deconvolution")
-message("  deconv_input: ", deconv_input_dim)
+runner_message("  map_cell_types: ", map_cell_types)
+runner_message("  model_tracker: ", model_tracker)
+runner_message("  export_raw: ", export_raw)
+runner_message("  reference_dim: ", nrow(ENIGMA_ref), " genes x ", ncol(ENIGMA_ref), " cell types")
+runner_message("Starting deconvolution")
+runner_message("  deconv_input: ", deconv_input_dim)
 
 with_runtime_log(paths, method_name, deconv_input = deconv_input_dim, expr = {
   egm <- create_ENIGMA(bulk = bulk_expr, ref = ENIGMA_ref, ref_type = "aggre")
@@ -183,7 +184,7 @@ with_runtime_log(paths, method_name, deconv_input = deconv_input_dim, expr = {
 
   Z_export <- cse_normalized
   if (map_cell_types) {
-    Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root)
+    Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root, message_fn = runner_message)
   }
 
   message_existing_method_output(paths, method_name)
@@ -199,21 +200,21 @@ with_runtime_log(paths, method_name, deconv_input = deconv_input_dim, expr = {
       paste0(method_name, " raw output")
     )
     if (map_cell_types) {
-      cse_raw <- apply_indep_ref_cell_type_mapping(cse_raw, paths, repo_root = repo_root)
+      cse_raw <- apply_indep_ref_cell_type_mapping(cse_raw, paths, repo_root = repo_root, message_fn = runner_message)
     }
     message_existing_method_output(paths, raw_method_name)
     write_ctse_array(cse_raw, paths$output_dir, raw_method_name)
   }
 })
 
-message("Output saved")
-message("  ctse: ", file.path(paths$output_dir, method_name, "<cell_type>.txt.gz"))
+runner_message("Output saved")
+runner_message("  ctse: ", file.path(paths$output_dir, method_name, "<cell_type>.txt.gz"))
 if (export_raw) {
-  message("  raw ctse: ", file.path(paths$output_dir, raw_method_name, "<cell_type>.txt.gz"))
+  runner_message("  raw ctse: ", file.path(paths$output_dir, raw_method_name, "<cell_type>.txt.gz"))
 }
 if (map_cell_types && refType == "indep") {
-  message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
+  runner_message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
 } else {
-  message("  ctse naming note: exported cell types use reference cell type names")
+  runner_message("  ctse naming note: exported cell types use reference cell type names")
 }
-message("done")
+runner_message("done")

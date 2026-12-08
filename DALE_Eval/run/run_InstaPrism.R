@@ -8,6 +8,7 @@ suppressPackageStartupMessages({
 args0 <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args0, value = TRUE)
 run_dir <- if (length(file_arg) > 0) dirname(normalizePath(sub("^--file=", "", file_arg[[1]]))) else getwd()
+source(file.path(dirname(run_dir), "modules", "repository_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "config_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "runner_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "mapping_helpers.R"))
@@ -110,7 +111,7 @@ if (frac_input != "InstaPrismfrac") {
 }
 
 refPhi_path <- ref_file(paths$ref_dir, "refPhi.RDS", "refPhi")
-bulk_expr <- read_bulk(paths)
+bulk_expr <- read_numeric_matrix(paths$bulk_path)
 bulk_prep <- prepare_bulk_for_deconv(bulk_expr, paths, method = "InstaPrism")
 bulk_expr <- bulk_prep$bulk_expr
 sample_restriction <- restrict_to_test_samples(
@@ -126,24 +127,24 @@ key <- instaprism_key(dataset, refType, paths$ref_dir)
 
 validate_non_log_bulk_input(bulk_expr, bulk_input, config_id, method = "InstaPrism")
 
-message("Running InstaPrism")
-message("  dataset: ", dataset)
-message("  config_id: ", config_id)
-message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
-message("  bulk_scale: ", bulk_scale)
-message("  bulk_normalization: ", bulk_normalization)
-message("  bulk_preparation: ", bulk_prep$action)
-message("  refType: ", refType)
-message("  config_frac_input: ", frac_input)
-message("  n_iter: ", n_iter)
-message("  run_update: ", run_update)
-message("  map_cell_types: ", map_cell_types)
-message("  use_test_samples: ", use_test_samples)
-message("  export_raw: ", export_raw)
-message("  note: base InstaPrism does not read frac_input")
+runner_message("Running InstaPrism")
+runner_message("  dataset: ", dataset)
+runner_message("  config_id: ", config_id)
+runner_message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
+runner_message("  bulk_scale: ", bulk_scale)
+runner_message("  bulk_normalization: ", bulk_normalization)
+runner_message("  bulk_preparation: ", bulk_prep$action)
+runner_message("  refType: ", refType)
+runner_message("  config_frac_input: ", frac_input)
+runner_message("  n_iter: ", n_iter)
+runner_message("  run_update: ", run_update)
+runner_message("  map_cell_types: ", map_cell_types)
+runner_message("  use_test_samples: ", use_test_samples)
+runner_message("  export_raw: ", export_raw)
+runner_message("  note: base InstaPrism does not read frac_input")
 
-message("Starting deconvolution")
-message("  deconv_input: ", deconv_input_dim)
+runner_message("Starting deconvolution")
+runner_message("  deconv_input: ", deconv_input_dim)
 
 instaprism_runtime <- with_runtime_log(paths, "InstaPrism", n_core = n_core, deconv_input = deconv_input_dim, expr = {
   InstaPrism_res <- InstaPrism(
@@ -158,7 +159,7 @@ instaprism_runtime <- with_runtime_log(paths, "InstaPrism", n_core = n_core, dec
   Z <- aperm(Z, c(2, 1, 3))
   Z_normalized <- InstaPrism_normalize(Z, normalize_method = "lapCorrected")
   if (map_cell_types) {
-    Z_normalized <- apply_indep_ref_cell_type_mapping(Z_normalized, paths, repo_root = repo_root)
+    Z_normalized <- apply_indep_ref_cell_type_mapping(Z_normalized, paths, repo_root = repo_root, message_fn = runner_message)
   }
 
   message_existing_method_output(paths, "InstaPrism")
@@ -167,7 +168,7 @@ instaprism_runtime <- with_runtime_log(paths, "InstaPrism", n_core = n_core, dec
   if (export_raw) {
     Z_raw <- Z
     if (map_cell_types) {
-      Z_raw <- apply_indep_ref_cell_type_mapping(Z_raw, paths, repo_root = repo_root)
+      Z_raw <- apply_indep_ref_cell_type_mapping(Z_raw, paths, repo_root = repo_root, message_fn = runner_message)
     }
     message_existing_method_output(paths, "InstaPrism_raw")
     write_ctse_array(Z_raw, paths$output_dir, "InstaPrism_raw")
@@ -193,7 +194,7 @@ if (run_update) {
     updated_frac <- t(InstaPrism_res_updated@theta)
     Z_updated_normalized <- InstaPrism_normalize(Z_updated, normalize_method = "lapCorrected")
     if (map_cell_types) {
-      Z_updated_normalized <- apply_indep_ref_cell_type_mapping(Z_updated_normalized, paths, repo_root = repo_root)
+      Z_updated_normalized <- apply_indep_ref_cell_type_mapping(Z_updated_normalized, paths, repo_root = repo_root, message_fn = runner_message)
     }
 
     message_existing_method_output(paths, "InstaPrismUpdated")
@@ -202,43 +203,43 @@ if (run_update) {
   })
 }
 
-message("Output saved")
-message(
+runner_message("Output saved")
+runner_message(
   "  ctse: ",
   file.path(paths$output_dir, "InstaPrism", "<cell_type>.txt.gz")
 )
 
 if (run_update) {
-  message(
+  runner_message(
     "  ctse updated: ",
     file.path(paths$output_dir, "InstaPrismUpdated", "<cell_type>.txt.gz")
   )
 }
 
 if (export_raw) {
-  message(
+  runner_message(
     "  raw ctse: ",
     file.path(paths$output_dir, "InstaPrism_raw", "<cell_type>.txt.gz")
   )
 }
 
-message(
+runner_message(
   "  frac: ",
   file.path(paths$output_dir, "InstaPrism", "InstaPrismfrac.txt")
 )
 
 
 if (run_update) {
-  message(
+  runner_message(
     "  updated frac: ",
     file.path(paths$output_dir, "InstaPrismUpdated", "InstaPrismfrac.txt")
   )
 }
 
 if (map_cell_types && refType == "indep") {
-  message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
+  runner_message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
 } else {
-  message("  ctse naming note: exported cell types use reference cell type names")
+  runner_message("  ctse naming note: exported cell types use reference cell type names")
 }
 
-message("done")
+runner_message("done")

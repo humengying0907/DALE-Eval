@@ -1,4 +1,4 @@
-# Notebook-style runner for config02 cell type-specific DE benchmarking.
+# config02 cell type-specific DE benchmarking
 # Run from scripts/ with: Rscript step6_ctse_DE_benchmark.R
 
 # ============================================================
@@ -51,11 +51,12 @@ step6_dir <- if (length(file_arg) > 0L) {
   normalizePath(getwd())
 }
 
+source(file.path(step6_dir, "..", "DALE_Eval", "modules", "repository_helpers.R"))
 source(file.path(step6_dir, "..", "DALE_Eval", "modules", "ctse_de_helpers.R"))
-repo_root <- ctse_de_find_repo_root(step6_dir)
-source(file.path(repo_root, "DALE_Eval", "modules", "config_helpers.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "mapping_helpers.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "direct_ctse_de_helpers.R"))
+repo_root <- find_repo_root(step6_dir)
+source_repository_module("config_helpers.R", repo_root = repo_root)
+source_repository_module("mapping_helpers.R", repo_root = repo_root)
+source_repository_module("direct_ctse_de_helpers.R", repo_root = repo_root)
 
 step6_attach_de_covariates <- function(context) {
   columns <- de_covariate_cols[[context$dataset]]

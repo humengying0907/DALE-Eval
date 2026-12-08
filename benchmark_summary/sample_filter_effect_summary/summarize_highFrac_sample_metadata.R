@@ -1,74 +1,28 @@
-# Summarize high-fraction sample retention and inferred cell-type abundance.
-#
-# Notebook-style workflow:
-#   1. Edit dataset_include or config_include below.
-#   2. Run from the repository root or
-#      benchmark_summary/sample_filter_effect_summary/.
-#   3. Inspect highFrac_sample_metadata_list and highFrac_sample_metadata.
-#   4. The final section writes highFrac_sample_metadata_list.RDS.
-#
-# This is cell-type metadata shared by all CTSE methods and top-gene groups.
-# It therefore has one row per dataset, config, truth type, and cell type.
-#
-# Sample definitions:
-#   test samples with inferred fraction =
-#     test samples intersect config-specific InstaPrism fraction samples
-#
-#   high-fraction samples =
-#     test samples with inferred fraction
-#     intersect config-specific InstaPrism fraction > instaprism_min_frac
-#
-#   all evaluation samples =
-#     test samples
-#     intersect truth CTSE samples
-#     intersect the config-specific truth fraction > min_frac
-#
-#   filtered evaluation samples =
-#     all evaluation samples intersect high-fraction samples
-#
-# inferred_ct_abundance_all_test_samples matches the abundance basis used for
-# the archived adaptive top-N assignment. The explicitly named
-# inferred_ct_abundance_after_filtering is the mean inferred fraction among
-# retained high-fraction samples.
 
+# Summarize metadata info after highfrac sample filtering for each dataset
 
 ## settings ----
 
-# Set to NULL to include all annotated benchmark datasets.
+# NULL includes all annotated benchmark datasets
 dataset_include = NULL
 
-# High-fraction evaluation is currently defined for these independent-reference
-# configurations. A dataset/config pair is skipped when its inputs are absent.
+# high-fraction evaluation uses these independent-reference configs; missing inputs are skipped
 config_include = c("config01", "config02")
 
 instaprism_min_frac = 0.1
 
 
-## repository inputs ----
+## paths and configuration ----
 
-repo_root_candidates = unique(normalizePath(
-  c(getwd(), file.path(getwd(), ".."), file.path(getwd(), "../..")),
-  mustWork = FALSE
-))
+repository_helper = file.path(
+  c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
+)
+source(repository_helper[file.exists(repository_helper)][1L])
+repo_root = find_repo_root()
+rm(repository_helper)
 
-repo_root = repo_root_candidates[file.exists(file.path(
-  repo_root_candidates,
-  "DALE_Eval",
-  "configs",
-  "eval_configs.txt"
-))][1]
-
-if (is.na(repo_root)) {
-  stop("Could not locate the ctse_benchmark repository root")
-}
-
-source(file.path(repo_root, "DALE_Eval", "modules", "config_helpers.R"))
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "performance_summary_helpers.R"
-))
+source_repository_module("config_helpers.R", repo_root = repo_root)
+source_repository_module("performance_summary_helpers.R", repo_root = repo_root)
 
 metadata_output_path = file.path(
   repo_root,
@@ -77,38 +31,20 @@ metadata_output_path = file.path(
   "highFrac_sample_metadata_list.RDS"
 )
 
-deconv_configs = read.delim(
-  file.path(repo_root, "DALE_Eval", "configs", "deconv_configs.txt"),
-  sep = "\t",
-  stringsAsFactors = FALSE,
-  check.names = FALSE
-)
+deconv_configs = read_repository_table(file.path(repo_root, "DALE_Eval", "configs", "deconv_configs.txt"))
 
-eval_configs = read.delim(
-  file.path(repo_root, "DALE_Eval", "configs", "eval_configs.txt"),
-  sep = "\t",
-  stringsAsFactors = FALSE,
-  check.names = FALSE
-)
+eval_configs = read_repository_table(file.path(repo_root, "DALE_Eval", "configs", "eval_configs.txt"))
 
-ref_assignment = read.delim(
+ref_assignment = read_repository_table(
   file.path(
     repo_root,
     "DALE_Eval",
     "configs",
     "benchmark_ref_assignment.txt"
-  ),
-  sep = "\t",
-  stringsAsFactors = FALSE,
-  check.names = FALSE
+  )
 )
 
-cell_type_mapping = read.delim(
-  file.path(repo_root, "Indep_scReference", "cell_type_mapping.txt"),
-  sep = "\t",
-  stringsAsFactors = FALSE,
-  check.names = FALSE
-)
+cell_type_mapping = read_repository_table(file.path(repo_root, "Indep_scReference", "cell_type_mapping.txt"))
 
 dataset_info = read_benchmark_dataset_info(repo_root)
 
@@ -163,7 +99,7 @@ if (!is.null(dataset_include)) {
 }
 
 
-## small helpers ----
+## helpers ----
 
 empty_metadata_table = function() {
   data.frame(
@@ -192,55 +128,14 @@ empty_metadata_table = function() {
   )
 }
 
-read_numeric_matrix = function(path) {
-  x = read.delim(
-    path,
-    sep = "\t",
-    row.names = 1,
-    check.names = FALSE
-  )
-  x = as.matrix(x)
-  storage.mode(x) = "numeric"
-  x
-}
-
 read_test_samples = function(path) {
-  sample_split = read.delim(
-    path,
-    sep = "\t",
-    stringsAsFactors = FALSE,
-    check.names = FALSE
-  )
+  sample_split = read_sample_split(path)
 
   unique(sample_split$sampleIDs[
     sample_split$group == "test" &
       !is.na(sample_split$sampleIDs) &
       sample_split$sampleIDs != ""
   ])
-}
-
-read_truth_files = function(truth_dir) {
-  truth_paths = list.files(
-    truth_dir,
-    pattern = "[.]txt([.]gz)?$",
-    full.names = TRUE
-  )
-
-  setNames(
-    truth_paths,
-    sub("[.]txt([.]gz)?$", "", basename(truth_paths))
-  )
-}
-
-read_truth_sample_names = function(path) {
-  truth_stub = read.delim(
-    path,
-    sep = "\t",
-    row.names = 1,
-    check.names = FALSE,
-    nrows = 1
-  )
-  colnames(truth_stub)
 }
 
 mean_or_na = function(values) {
@@ -371,7 +266,7 @@ for (dataset_name in datasets) {
       next
     }
 
-    truth_files = read_truth_files(truth_dir)
+    truth_files = if (dir.exists(truth_dir)) find_ctse_files(truth_dir) else stats::setNames(character(), character())
     truth_fraction = read_numeric_matrix(truth_fraction_path)
     sample_mask = read_numeric_matrix(sample_mask_path)
     instaprism_fraction = read_numeric_matrix(instaprism_fraction_path)
@@ -438,7 +333,7 @@ for (dataset_name in datasets) {
         highFrac_samples
       )
 
-      truth_samples = read_truth_sample_names(
+      truth_samples = read_matrix_sample_names(
         truth_files[[cell_type_raw]]
       )
       truth_fraction_values = truth_fraction[, cell_type_raw]

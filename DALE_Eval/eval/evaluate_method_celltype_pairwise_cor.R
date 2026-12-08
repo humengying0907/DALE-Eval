@@ -11,33 +11,12 @@ script_path <- if (length(file_arg) > 0L) {
   )
 }
 
-find_repo_root_local <- function(start) {
-  cur <- normalizePath(start, mustWork = TRUE)
-  repeat {
-    if (
-      file.exists(file.path(cur, "DALE_Eval", "configs", "deconv_configs.txt")) &&
-        dir.exists(file.path(cur, "DALE_Eval"))
-    ) {
-      return(cur)
-    }
-    parent <- dirname(cur)
-    if (identical(parent, cur)) {
-      stop("Could not find repository root from: ", start)
-    }
-    cur <- parent
-  }
-}
-
-repo_root <- find_repo_root_local(dirname(script_path))
-source(file.path(repo_root, "DALE_Eval", "modules", "config_helpers.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "evalu.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "mapping_helpers.R"))
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "celltype_pairwise_cor_helpers.R"
-))
+source(file.path(dirname(script_path), "..", "modules", "repository_helpers.R"))
+repo_root <- find_repo_root(dirname(script_path))
+source_repository_module("config_helpers.R", repo_root = repo_root)
+source_repository_module("evalu.R", repo_root = repo_root)
+source_repository_module("mapping_helpers.R", repo_root = repo_root)
+source_repository_module("celltype_pairwise_cor_helpers.R", repo_root = repo_root)
 
 usage <- function() {
   cat(

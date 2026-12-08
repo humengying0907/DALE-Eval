@@ -1,7 +1,6 @@
 cpm_normalization <- function(scExpr, target_sum = 1e6) {
   col_sums <- Matrix::colSums(scExpr)
-  # Preserve legacy behavior from archived_folder/scripts/helpers.R.
-  scaling_factors <- 1e6 / col_sums
+  scaling_factors <- target_sum / col_sums
   cpm <- scExpr %*% Matrix::Diagonal(x = scaling_factors)
   colnames(cpm) <- colnames(scExpr)
   cpm

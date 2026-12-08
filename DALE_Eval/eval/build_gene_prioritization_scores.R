@@ -11,47 +11,16 @@ script_path <- if (length(file_arg) > 0L) {
   )
 }
 
-find_repo_root_local <- function(start) {
-  cur <- normalizePath(start, mustWork = TRUE)
-  repeat {
-    if (
-      file.exists(file.path(cur, "DALE_Eval", "configs", "deconv_configs.txt")) &&
-        dir.exists(file.path(cur, "DALE_Eval"))
-    ) {
-      return(cur)
-    }
-    parent <- dirname(cur)
-    if (identical(parent, cur)) {
-      stop("Could not find repository root from: ", start)
-    }
-    cur <- parent
-  }
-}
-
-repo_root <- find_repo_root_local(dirname(script_path))
-source(file.path(repo_root, "DALE_Eval", "modules", "config_helpers.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "runner_helpers.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "evalu.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "mapping_helpers.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "scITD_helpers.R"))
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "celltype_pairwise_cor_helpers.R"
-))
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "sample_mean_nv_helpers.R"
-))
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "gene_prioritization_helpers.R"
-))
+source(file.path(dirname(script_path), "..", "modules", "repository_helpers.R"))
+repo_root <- find_repo_root(dirname(script_path))
+source_repository_module("config_helpers.R", repo_root = repo_root)
+source_repository_module("runner_helpers.R", repo_root = repo_root)
+source_repository_module("evalu.R", repo_root = repo_root)
+source_repository_module("mapping_helpers.R", repo_root = repo_root)
+source_repository_module("scITD_helpers.R", repo_root = repo_root)
+source_repository_module("celltype_pairwise_cor_helpers.R", repo_root = repo_root)
+source_repository_module("sample_mean_nv_helpers.R", repo_root = repo_root)
+source_repository_module("gene_prioritization_helpers.R", repo_root = repo_root)
 
 usage <- function() {
   cat(
@@ -274,7 +243,7 @@ if (needs_partial_r2) {
 
 bulk_prepared <- NULL
 if ((needs_partial_r2 || needs_genesigtest) && !isTRUE(args$dry_run)) {
-  bulk_raw <- read_bulk(paths)
+  bulk_raw <- read_numeric_matrix(paths$bulk_path)
   bulk_prepared <- prepare_bulk_for_deconv(
     bulk_raw,
     paths,
@@ -452,7 +421,7 @@ if (needs_genesigtest) {
   message("  frac_path: ", frac_path)
   message("  output: ", output_path)
   if (!isTRUE(args$dry_run)) {
-    frac <- read_frac_for_method(paths, repo_root = repo_root)
+    frac <- read_numeric_matrix(frac_path)
     restricted <- restrict_to_test_samples(
       bulk_prepared$bulk_expr,
       paths,

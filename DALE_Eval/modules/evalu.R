@@ -21,10 +21,42 @@ pair_cor_pearson_fast <- function(a, b,
   storage.mode(a) <- "double"
   storage.mode(b) <- "double"
   
-  finish_cor <- function(n, ssx, ssy, sxy) {
+  # Check exact variation in the original retained values. Centering a
+  # constant decimal profile can leave a nonzero floating-point residual.
+  has_variation <- function(x, keep = NULL, margin) {
+    if (margin == "column") {
+      if (nrow(x) < 2L) return(rep(FALSE, ncol(x)))
+
+      first <- if (is.null(keep)) {
+        rep.int(1L, ncol(x))
+      } else {
+        max.col(t(keep), ties.method = "first")
+      }
+      reference <- x[cbind(first, seq_len(ncol(x)))]
+      different <- sweep(x, 2L, reference, FUN = "!=")
+      if (!is.null(keep)) different <- different & keep
+
+      colSums(different, na.rm = TRUE) > 0L
+    } else {
+      if (ncol(x) < 2L) return(rep(FALSE, nrow(x)))
+
+      first <- if (is.null(keep)) {
+        rep.int(1L, nrow(x))
+      } else {
+        max.col(keep, ties.method = "first")
+      }
+      reference <- x[cbind(seq_len(nrow(x)), first)]
+      different <- sweep(x, 1L, reference, FUN = "!=")
+      if (!is.null(keep)) different <- different & keep
+
+      rowSums(different, na.rm = TRUE) > 0L
+    }
+  }
+
+  finish_cor <- function(n, ssx, ssy, sxy, variable) {
     out <- rep(NA_real_, length(n))
     
-    good <- n >= 2 &
+    good <- variable & n >= 2 &
       is.finite(ssx) & is.finite(ssy) & is.finite(sxy) &
       ssx > 0 & ssy > 0
 
@@ -50,6 +82,9 @@ pair_cor_pearson_fast <- function(a, b,
       if (!is.null(min_both)) {
         ok <- ok & x >= min_both & y >= min_both
       }
+
+      variable <- has_variation(x, keep = ok, margin = "column") &
+        has_variation(y, keep = ok, margin = "column")
       
       xx <- x
       yy <- y
@@ -64,6 +99,8 @@ pair_cor_pearson_fast <- function(a, b,
       yy[!ok] <- 0
     } else {
       n <- rep.int(nrow(x), ncol(x))
+      variable <- has_variation(x, margin = "column") &
+        has_variation(y, margin = "column")
 
       xx <- sweep(x, 2L, colMeans(x), FUN = "-")
       yy <- sweep(y, 2L, colMeans(y), FUN = "-")
@@ -73,7 +110,8 @@ pair_cor_pearson_fast <- function(a, b,
       n = n,
       ssx = colSums(xx * xx),
       ssy = colSums(yy * yy),
-      sxy = colSums(xx * yy)
+      sxy = colSums(xx * yy),
+      variable = variable
     )
   }
   
@@ -84,6 +122,9 @@ pair_cor_pearson_fast <- function(a, b,
       if (!is.null(min_both)) {
         ok <- ok & x >= min_both & y >= min_both
       }
+
+      variable <- has_variation(x, keep = ok, margin = "row") &
+        has_variation(y, keep = ok, margin = "row")
       
       xx <- x
       yy <- y
@@ -98,6 +139,8 @@ pair_cor_pearson_fast <- function(a, b,
       yy[!ok] <- 0
     } else {
       n <- rep.int(ncol(x), nrow(x))
+      variable <- has_variation(x, margin = "row") &
+        has_variation(y, margin = "row")
 
       xx <- sweep(x, 1L, rowMeans(x), FUN = "-")
       yy <- sweep(y, 1L, rowMeans(y), FUN = "-")
@@ -107,7 +150,8 @@ pair_cor_pearson_fast <- function(a, b,
       n = n,
       ssx = rowSums(xx * xx),
       ssy = rowSums(yy * yy),
-      sxy = rowSums(xx * yy)
+      sxy = rowSums(xx * yy),
+      variable = variable
     )
   }
   
@@ -333,17 +377,6 @@ pair_cor_fast <- function(a, b,
 
 ############# CTSE performance helpers #############
 
-read_ctse_matrix <- function(path, label = "CTSE matrix") {
-  if (!file.exists(path)) {
-    stop(label, " not found: ", path)
-  }
-  x <- read.delim(path, sep = "\t", check.names = FALSE, row.names = 1)
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
-  x[is.na(x)] <- 0
-  x
-}
-
 write_metric_matrix <- function(x, path, digits = 2) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   if (file.exists(path)) {
@@ -368,9 +401,7 @@ ctse_cell_type_files <- function(dir) {
   if (!dir.exists(dir)) {
     stop("CTSE directory not found: ", dir)
   }
-  files <- list.files(dir, pattern = "\\.txt\\.gz$", full.names = TRUE)
-  names(files) <- sub("\\.txt\\.gz$", "", basename(files))
-  files[order(names(files))]
+  find_ctse_files(dir, pattern = "[.]txt[.]gz$")
 }
 
 apply_ctse_transform <- function(x, transform = c("none", "log2p1")) {

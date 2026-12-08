@@ -1,72 +1,54 @@
-# Compare independent-reference and self-reference configurations using
-# exactly the same self-reference-defined top-gene sets. The script builds
-# config01 versus config07 and config02 versus config08.
-#
-# Notebook-style workflow:
-#   1. Regenerate benchmark_dataset_info.txt and acceptable-NA masks after any
-#      evaluation-policy change.
-#   2. Edit dataset_include/method_include below if needed.
-#   3. Source or run this script from repo root or
-#      benchmark_summary/ref_type_comparison_summary/.
-#
-# The output objects are:
-#   summary_list_config01_vs_config07[[dataset]]
-#   summary_list_config02_vs_config08[[dataset]]
-# `summary_list` remains an alias of the config01/config07 result.
-#
-# Each row represents one paired method/cell_type/top-N comparison. A top-N
-# group is selected from Benchmarking_obj/<dataset>/self_reference/
-# limma_top_genes.csv before taking any overlap. For CTSE methods, the selected
-# genes are restricted to genes present in both config correlation matrices and
-# the truth acceptable-NA mask. For bulk_InstaPrismFrac_regressed, they are
-# restricted to genes present in both matching config-specific bulk-regressed
-# matrices and the same mask. Genes marked as truth-side non-evaluable are
-# removed, so n_genes is one shared denominator for the two values in a row.
-#
-# n_eval_samples is taken from the truth type associated with each pair:
-# meancpm/truth_cellfrac for config01/config07 and
-# sumcount_cpm/truth_transcriptfrac for config02/config08. It depends on
-# dataset and cell type, but not on method, reference type, or top-N group.
-#
-# The avg_cor_config* columns ignore remaining correlation NAs. Their
-# NA-penalized counterparts replace those NAs with zero over the shared
-# n_genes denominator. The n_constant_genes_config* columns record those NAs.
 
-## ---------------------------------------------------------------------------
-## Settings
-## ---------------------------------------------------------------------------
+# Summarize CTSE Spearman correlations using independent versus self references
 
-repo_root_candidates <- unique(normalizePath(
-  c(".", "..", "../.."),
-  mustWork = FALSE
-))
-repo_root_matches <- repo_root_candidates[
-  file.exists(file.path(repo_root_candidates, "Benchmarking_obj"))
-]
-if (length(repo_root_matches) == 0L) {
-  stop(
-    "Run from repo root or ",
-    "benchmark_summary/ref_type_comparison_summary/"
-  )
-}
-repo_root <- normalizePath(repo_root_matches[[1]])
+# Comparisons are summarized separately for each bulk-generation setting:
+# wcpm: config01_vs_config07_self_top_genes_summary_list.RDS
+# sumcount: config02_vs_config08_self_top_genes_summary_list.RDS
+# Note: top N genes are defined using self-reference limma rankings, then intersected with both configurations' correlation tables and truth-evaluable genes to ensure the same candidate gene set
+# The number of genes used for avg_cor may still differ because undefined correlations are excluded separately for each configuration
 
-dataset_include <- NULL
-method_include <- NULL
+## settings ----
 
-top_n_values <- c(10L, 30L, 100L, 300L, 1000L, 3000L, 10000L)
+dataset_include = c(
+  "BRCA_Bassez2021",
+  "CRC_Pelka2021",
+  "LUAD_Kim2020",
+  "PBMC_1k1k",
+  "PBMC_Perez2022",
+  "PBMC_refined_1k1k",
+  "PBMC_refined_Perez2022",
+  "ROSMAP_AD430_Mathys2023",
+  "ROSMAP_AD92_Xiong2023"
+)
 
-## ---------------------------------------------------------------------------
-## Setup
-## ---------------------------------------------------------------------------
+method_include = c(
+  "InstaPrism",
+  "EPICunmix",
+  "ENIGMAtrace",
+  "Unico",
+  "TCA",
+  "CIBERSORTx",
+  "bMIND",
+  "ENIGMAL2",
+  "BLUE",
+  "scTAPE",
+  "bulk_InstaPrismFrac_regressed"
+)
 
-source(file.path(repo_root, "DALE_Eval", "modules", "config_helpers.R"))
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "performance_summary_helpers.R"
-))
+top_n_values = c(10L, 30L, 100L, 300L, 1000L, 3000L, 10000L)
+
+
+## paths and configuration ----
+
+repository_helper = file.path(
+  c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
+)
+source(repository_helper[file.exists(repository_helper)][1L])
+repo_root = find_repo_root()
+rm(repository_helper)
+
+source_repository_module("config_helpers.R", repo_root = repo_root)
+source_repository_module("performance_summary_helpers.R", repo_root = repo_root)
 
 dataset_info <- read_benchmark_dataset_info(repo_root)
 required_dataset_info_cols <- c(
@@ -88,6 +70,9 @@ if (length(missing_dataset_info_cols) > 0L) {
     "build_benchmark_dataset_info.R."
   )
 }
+
+
+## paired reference-type comparison ----
 
 build_reference_type_comparison <- function(
   config_indep_id,
@@ -173,11 +158,7 @@ build_reference_type_comparison <- function(
   }
 
   benchmark_root <- file.path(repo_root, "Benchmarking_obj")
-  datasets <- sort(list.dirs(
-    benchmark_root,
-    full.names = FALSE,
-    recursive = FALSE
-  ))
+  datasets <- dataset_include
   datasets <- datasets[
     dir.exists(file.path(
       benchmark_root,
@@ -186,18 +167,11 @@ build_reference_type_comparison <- function(
     ))
   ]
 
-  if (!is.null(dataset_include)) {
-    datasets <- intersect(datasets, dataset_include)
-  }
   if (length(datasets) == 0L) {
     stop("No datasets selected")
   }
 
   summary_list <- list()
-
-  ## ---------------------------------------------------------------------------
-  ## Build Paired Reference-Type Comparisons
-  ## ---------------------------------------------------------------------------
 
   for (dataset_name in datasets) {
     message("Dataset: ", dataset_name)
@@ -214,11 +188,12 @@ build_reference_type_comparison <- function(
 
     files_indep <- method_file_map(cor_dir_indep)
     files_self <- method_file_map(cor_dir_self)
-    methods <- sort(intersect(names(files_indep), names(files_self)))
-    if (!is.null(method_include)) {
-      methods <- intersect(methods, method_include)
-    }
-    if (length(methods) == 0L) {
+    methods <- intersect(
+      setdiff(method_include, "bulk_InstaPrismFrac_regressed"),
+      intersect(names(files_indep), names(files_self))
+    )
+    include_bulk_baseline <- "bulk_InstaPrismFrac_regressed" %in% method_include
+    if (length(methods) == 0L && !include_bulk_baseline) {
       message("  skip: no methods are present in both configurations")
       next
     }
@@ -233,16 +208,18 @@ build_reference_type_comparison <- function(
       dataset_name,
       "self_reference"
     ))
-    bulk_instaprism_regressed_cor_indep <- read_summary_numeric_matrix(
-      baseline_path_for(dataset_name, config_indep),
-      required = TRUE
-    )
-    bulk_instaprism_regressed_cor_self <- read_summary_numeric_matrix(
-      baseline_path_for(dataset_name, config_self),
-      required = TRUE
-    )
+    if (include_bulk_baseline) {
+      bulk_instaprism_regressed_cor_indep <- read_summary_numeric_matrix(
+        baseline_path_for(dataset_name, config_indep),
+        required = TRUE
+      )
+      bulk_instaprism_regressed_cor_self <- read_summary_numeric_matrix(
+        baseline_path_for(dataset_name, config_self),
+        required = TRUE
+      )
+      methods <- c(methods, "bulk_InstaPrismFrac_regressed")
+    }
 
-    methods <- c(methods, "bulk_InstaPrismFrac_regressed")
     dataset_info_one <- dataset_info[
       dataset_info$dataset == dataset_name,
       ,
@@ -320,16 +297,16 @@ build_reference_type_comparison <- function(
             method = method,
             cell_type = cell_type,
             group = paste0("top_", top_n),
-            n_genes = length(genes),
+            n_genes_evaluable = length(genes),
             n_eval_samples = n_eval_samples,
             stringsAsFactors = FALSE
           )
           summary_row[[paste0(
-            "n_constant_genes_", config_indep_id
-          )]] <- sum(is.na(values_indep))
+            "n_genes_used_for_avg_cor_", config_indep_id
+          )]] <- sum(!is.na(values_indep))
           summary_row[[paste0(
-            "n_constant_genes_", config_self_id
-          )]] <- sum(is.na(values_self))
+            "n_genes_used_for_avg_cor_", config_self_id
+          )]] <- sum(!is.na(values_self))
           summary_row[[paste0("avg_cor_", config_indep_id)]] <- mean_or_na(
             values_indep
           )
@@ -363,9 +340,8 @@ build_reference_type_comparison <- function(
   summary_list
 }
 
-## ---------------------------------------------------------------------------
-## Build And Save Both Reference-Type Comparisons
-## ---------------------------------------------------------------------------
+
+## config01 versus config07: meancpm ----
 
 summary_list_config01_vs_config07 <- build_reference_type_comparison(
   config_indep_id = "config01",
@@ -385,6 +361,9 @@ saveRDS(
   file = summary_output_path_config01_vs_config07
 )
 message("Saved summary list: ", summary_output_path_config01_vs_config07)
+
+
+## config02 versus config08: sumcount_cpm ----
 
 summary_list_config02_vs_config08 <- build_reference_type_comparison(
   config_indep_id = "config02",

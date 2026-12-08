@@ -1,10 +1,3 @@
-############################################################
-# General pseudobulk and bulk-noise helpers
-#
-# This module is intended for benchmark-wide reuse. It contains
-# sparse-safe matrix helpers, CPM/log transforms, CTSE/pseudobulk
-# construction helpers, and multiplicative bulk noise simulation.
-############################################################
 
 is_sparse_matrix <- function(x) {
   inherits(x, "sparseMatrix")
@@ -359,7 +352,6 @@ simulate_count_probability_multinomial_noise <- function(clean_counts,
   )
 }
 
-# Backward-compatible alias for direct CPM perturbation.
 simulate_cpm_multiplicative_noise <- function(clean_cpm,
                                               mu_shift_log2 = 0,
                                               sigma = 0.5,

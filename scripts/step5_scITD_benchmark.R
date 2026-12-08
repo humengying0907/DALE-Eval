@@ -1,31 +1,35 @@
 # scITD downstream benchmark for truth and inferred CTSE.
-#
-# Without command-line arguments, edit the values in section 2 and run the
-# driver interactively. The positional command-line interface runs one method
-# job at a time. Reusable logic lives in DALE_Eval/modules/scITD_helpers.R.
+# reproduction commands are recorded at the end of this file 
 
-library(scITD)
-library(Matrix)
-
-# ============================================================
-# 1. Locate the repository and load modules
-# ============================================================
-
-
-source('../DALE_Eval/modules/config_helpers.R')
-repo_root <- find_repo_root()
-
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "scITD_helpers.R"
-))
-
+# Usage: Rscript step5_scITD_benchmark.R <dataset> <config_id> <method> [lib_norm:true|false]
+# The optional fourth argument defaults to false and controls additional library-size normalization before scITD.
+# false: use method-specific preprocessing without additional library-size normalization.
+# true: normalize each cell-type/sample library to 10,000 before log1p and write results under <method>_libnorm/.
+# true is supported for InstaPrism, CIBERSORTx, ENIGMAL2, ENIGMAtrace, and Unico.
+# Normalized-variance QC and configured variance scaling apply in both modes.
 
 # ============================================================
-# 2. Editable benchmark selection
+# 1. Editable options and command-line overrides
 # ============================================================
+
+datasets <- c(
+  "PBMC_Perez2022",
+  "ROSMAP_AD430_Mathys2023"
+)
+selected_config_ids <- NULL # NULL uses the configured deconvolution IDs (config01/config02).
+selected_methods <- NULL # NULL discovers available methods.
+# Methods listed here use additional library normalization; other methods use their configured preprocessing.
+lib_norm_methods <- character()
+
+scitd_config_id <- "tutorial_v1"
+
+# TRUE creates the canonical truth decomposition before method runs.
+# Set FALSE to reuse truth outputs already present under
+# scITD_res/truth_sumcount/.
+run_truth <- TRUE
+
+# Existing managed scITD output files are protected unless this is TRUE.
+overwrite_outputs <- FALSE
 
 cli_args <- commandArgs(trailingOnly = TRUE)
 if (
@@ -46,24 +50,6 @@ parse_cli_boolean <- function(value) {
   identical(normalized, "true")
 }
 
-datasets <- c(
-  "PBMC_Perez2022",
-  "ROSMAP_AD430_Mathys2023"
-)
-selected_config_ids <- NULL
-selected_methods <- NULL
-lib_norm_methods <- character()
-
-scitd_config_id <- "tutorial_v1"
-
-# TRUE creates the canonical truth decomposition before method runs.
-# Set FALSE to reuse truth outputs already present under
-# scITD_res/truth_sumcount/.
-run_truth <- TRUE
-
-# Existing managed scITD output files are protected unless this is TRUE.
-overwrite_outputs <- FALSE
-
 if (length(cli_args) > 0L) {
   datasets <- cli_args[[1]]
   selected_config_ids <- cli_args[[2]]
@@ -75,6 +61,19 @@ if (length(cli_args) > 0L) {
   run_truth <- FALSE
 }
 
+library(scITD)
+library(Matrix)
+
+# ============================================================
+# 2. Locate the repository and load modules
+# ============================================================
+
+
+source('../DALE_Eval/modules/repository_helpers.R')
+source('../DALE_Eval/modules/config_helpers.R')
+repo_root <- find_repo_root()
+
+source_repository_module("scITD_helpers.R", repo_root = repo_root)
 
 # ============================================================
 # 3. Load the documented scITD benchmark config
@@ -283,4 +282,82 @@ message(
 
 # PBMC_Perez2022: config02 TCA does not retain usable B-cell patient-to-patient variation among genes passing variance QC
 
+# ============================================================
+# 6. Commands for the submitted scITD results
+# ============================================================
 
+# Prepare or reuse truth and base results using the editable default selections.
+# Rscript step5_scITD_benchmark.R
+
+# PBMC_Perez2022 — config01, method-specific preprocessing
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 InstaPrism false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 BLUE false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 scTAPE false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 ENIGMAL2 false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 ENIGMAtrace false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 bMIND false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 TCA false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 Unico false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 EPICunmix false
+
+# PBMC_Perez2022 — config01, additional library normalization
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 InstaPrism true
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 CIBERSORTx true
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 ENIGMAL2 true
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 ENIGMAtrace true
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config01 Unico true
+
+# PBMC_Perez2022 — config02, method-specific preprocessing
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 InstaPrism false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 BLUE false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 scTAPE false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 ENIGMAL2 false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 ENIGMAtrace false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 bMIND false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 Unico false
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 EPICunmix false
+
+# PBMC_Perez2022 — config02, additional library normalization
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 InstaPrism true
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 CIBERSORTx true
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 ENIGMAL2 true
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 ENIGMAtrace true
+# Rscript step5_scITD_benchmark.R PBMC_Perez2022 config02 Unico true
+
+# ROSMAP_AD430_Mathys2023 — config01, method-specific preprocessing
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 InstaPrism false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 BLUE false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 scTAPE false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 CIBERSORTx false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 ENIGMAL2 false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 ENIGMAtrace false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 bMIND false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 TCA false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 Unico false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 EPICunmix false
+
+# ROSMAP_AD430_Mathys2023 — config01, additional library normalization
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 InstaPrism true
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 CIBERSORTx true
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 ENIGMAL2 true
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 ENIGMAtrace true
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config01 Unico true
+
+# ROSMAP_AD430_Mathys2023 — config02, method-specific preprocessing
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 InstaPrism false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 BLUE false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 scTAPE false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 CIBERSORTx false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 ENIGMAL2 false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 ENIGMAtrace false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 bMIND false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 TCA false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 Unico false
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 EPICunmix false
+
+# ROSMAP_AD430_Mathys2023 — config02, additional library normalization
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 InstaPrism true
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 CIBERSORTx true
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 ENIGMAL2 true
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 ENIGMAtrace true
+# Rscript step5_scITD_benchmark.R ROSMAP_AD430_Mathys2023 config02 Unico true

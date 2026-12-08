@@ -1,4 +1,5 @@
 method	extra_arg	default_value	value_type	note
+BLUE	module_path	DALE_Eval/external_modules/BLUE	character	BLUE source checkout; relative paths are resolved from repo root
 BLUE	map_cell_types	true	logical	
 BLUE	use_test_samples	true	logical	
 BLUE	cell_type_col	cell_type	character	obs column in reference h5ad containing fine cell-type labels
@@ -11,6 +12,7 @@ BLUE	val_samplenum_per_patient	NULL	null	Optional override for BLUE pseudobulk.v
 BLUE	ref_sample_subset	false	logical	Subset reference h5ad by obs[sample_col] before training
 BLUE	ref_sample_subset_n	NULL	null	Number of unique reference sample/library ids to keep when ref_sample_subset=true
 BLUE	keep_temp	false	logical	Keep BLUE temp workdir after successful runs
+scTAPE	module_path	DALE_Eval/external_modules/TAPE	character	TAPE source checkout containing the TAPE package; relative paths are resolved from repo root
 scTAPE	map_cell_types	true	logical	
 scTAPE	use_test_samples	true	logical	
 scTAPE	cell_type_col	cell_type	character	obs column in reference h5ad containing fine cell-type labels

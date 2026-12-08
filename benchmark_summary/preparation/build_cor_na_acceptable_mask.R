@@ -1,34 +1,24 @@
-# Build test-sample truth/filter-derived acceptable-NA masks for correlation metrics.
-#
-# Notebook-style workflow:
-#   1. Edit the settings block.
-#   2. Source or run this script from repo root or benchmark_summary/preparation/.
-#   3. Inspect messages and output files.
-#
-# Output:
-#   Benchmarking_obj/<dataset>/evaluation_metadata/cor_na_acceptable_mask/
-#     cor_na_acceptable_mask_truth-<truth_type>.txt
-#
-# Matrix values:
-#   1 = correlation NA is acceptable and should remain NA
-#       (too few evaluable samples or truth CTSE is constant)
-#   0 = correlation NA is not explained by truth/filter constraints
+
+# Build test-sample truth/filter-derived acceptable-NA masks for correlation metrics
+
+# For a given truth type and cell type, Spearman correlations are undefined when fewer than min_n_sample test samples with truth fraction > min_frac remain, 
+# or a gene's truth expression is constant across those samples (as implemented in DALE_Eval/eval/evaluate_ctse_performance.R and DALE_Eval/eval/evaluate_baseline_cor.R)
+# Current settings use min_frac = 0.001 and min_n_sample = 10, matching DALE_Eval/configs/eval_configs.txt
+# Eligible samples are test samples present in truth with truth_cellfrac >0.001 for meancpm, or truth_transcriptfrac >0.001 for sumcount_cpm
+# Correlation results for these non-evaluable cases are recorded as NA
+# To distinguish truth-side NAs from method-side NAs, such as constant inferred expression or missing results, a truth-side acceptable-NA mask is built
+# The output is a gene-by-cell-type matrix: 1 indicates an NA explained by truth/filter constraints; 0 indicates that an NA is not explained by these constraints
 
 ## ---------------------------------------------------------------------------
 ## Settings
 ## ---------------------------------------------------------------------------
 
-repo_root_candidates <- unique(normalizePath(
-  c(".", "..", "../.."),
-  mustWork = FALSE
-))
-repo_root_matches <- repo_root_candidates[
-  file.exists(file.path(repo_root_candidates, "Benchmarking_obj"))
-]
-if (length(repo_root_matches) == 0L) {
-  stop("Run from repo root or benchmark_summary/preparation/")
-}
-repo_root <- normalizePath(repo_root_matches[[1]])
+repository_helper = file.path(
+  c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
+)
+source(repository_helper[file.exists(repository_helper)][1L])
+repo_root = find_repo_root()
+rm(repository_helper)
 
 dataset_include <- NULL
 truth_types <- c("meancpm", "sumcount_cpm")
@@ -46,10 +36,8 @@ output_folder_name <- "cor_na_acceptable_mask"
 ## Small Helpers
 ## ---------------------------------------------------------------------------
 
-read_numeric_matrix <- function(path) {
-  x <- read.delim(path, sep = "\t", check.names = FALSE, row.names = 1)
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
+read_truth_matrix <- function(path) {
+  x <- read_numeric_matrix(path)
   x[is.na(x)] <- 0
   x
 }
@@ -59,15 +47,7 @@ read_test_samples <- function(path) {
     stop("Missing sample split: ", path)
   }
 
-  split <- read.delim(path, sep = "	", check.names = FALSE)
-  required_cols <- c("group", "sampleIDs")
-  missing_cols <- setdiff(required_cols, colnames(split))
-  if (length(missing_cols) > 0L) {
-    stop(
-      "sample_split.txt missing columns: ",
-      paste(missing_cols, collapse = ", ")
-    )
-  }
+  split <- read_sample_split(path)
 
   is_test <- !is.na(split$group) & trimws(as.character(split$group)) == "test"
   samples <- trimws(as.character(split$sampleIDs[is_test]))
@@ -155,7 +135,7 @@ for (dataset_name in datasets) {
       next
     }
 
-    frac <- read_numeric_matrix(frac_path)
+    frac <- read_truth_matrix(frac_path)
     truth_files <- setNames(truth_paths, vapply(truth_paths, safe_cell_type_name, character(1)))
     cell_types <- intersect(names(truth_files), colnames(frac))
 
@@ -168,7 +148,7 @@ for (dataset_name in datasets) {
     all_genes <- character(0)
 
     for (cell_type in cell_types) {
-      truth <- read_numeric_matrix(truth_files[[cell_type]])
+      truth <- read_truth_matrix(truth_files[[cell_type]])
       truth_by_cell_type[[cell_type]] <- truth
       all_genes <- union(all_genes, rownames(truth))
     }

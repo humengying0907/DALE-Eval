@@ -1,12 +1,14 @@
-# Match independently fitted scITD factors to truth factors using loadings.
-#
-# Notebook-style usage:
-# 1. Edit the dataset, config, or method settings if needed.
-# 2. Run from the repository root or this summary directory.
-# 3. Inspect factor_matching, loading_correlation_matrix_list, and
-#    scITD_factor_matching_summary.
-# 4. The export section writes one RDS containing the correlation matrices
-#    and matched-factor tables.
+
+# Match inferred scITD factors to truth factors using gene-by-cell-type loadings, then compare matched sample scores
+
+# Matching uses the loading patterns in gene_celltype_loading_Factor*.txt
+# specificially, flatten each factor's loadings over genes and cell types shared by truth and method, then calculate Pearson correlations for every factor pair
+# Choose the one-to-one assignment that maximizes the sum of absolute loading correlations; each inferred factor is matched to one truth factor
+# loading_pearson records the signed correlation for each matched pair; abs_loading_pearson records its absolute value
+# sign_flip is -1 when the matched loading correlation is negative and 1 otherwise, aligning the inferred factor's orientation to truth
+# Sample scores from sample_scores.txt describe each sample's activity for a factor; they are not used to choose the matches
+# sample_score_pearson is calculated across shared sample IDs between the truth-factor scores and matched inferred-factor scores multiplied by sign_flip
+# the resulting scITD_factor_matching_summary.RDS contains the full loading-correlation matrices and matched-factor tables
 
 
 ## settings ----
@@ -37,21 +39,12 @@ summary_rds_filename = "scITD_factor_matching_summary.RDS"
 
 ## repository inputs ----
 
-repo_root_candidates = unique(normalizePath(
-  c(getwd(), file.path(getwd(), ".."), file.path(getwd(), "../..")),
-  mustWork = FALSE
-))
-
-repo_root = repo_root_candidates[file.exists(file.path(
-  repo_root_candidates,
-  "DALE_Eval",
-  "configs",
-  "scITD_configs.txt"
-))][1]
-
-if (is.na(repo_root)) {
-  stop("Could not locate the ctse_benchmark repository root")
-}
+repository_helper = file.path(
+  c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
+)
+source(repository_helper[file.exists(repository_helper)][1L])
+repo_root = find_repo_root()
+rm(repository_helper)
 
 summary_dir = file.path(
   repo_root,
@@ -59,16 +52,15 @@ summary_dir = file.path(
   "scITD_factor_matching_summary"
 )
 
-source(file.path(repo_root, "DALE_Eval", "modules", "config_helpers.R"))
+source_repository_module("config_helpers.R", repo_root = repo_root)
 
-method_preprocessing = read.delim(
+method_preprocessing = read_repository_table(
   file.path(
     repo_root,
     "DALE_Eval",
     "configs",
     "scITD_method_preprocessing.txt"
-  ),
-  stringsAsFactors = FALSE
+  )
 )
 libnorm_method_include = method_include[
   method_preprocessing$preprocess_mode[
@@ -117,17 +109,6 @@ job_table$method_dir = file.path(
 
 ## helpers ----
 
-read_scitd_matrix = function(path) {
-  x = as.matrix(read.delim(
-    path,
-    row.names = 1,
-    stringsAsFactors = FALSE,
-    check.names = FALSE
-  ))
-  suppressWarnings(storage.mode(x) <- "double")
-  x
-}
-
 scitd_loading_paths = function(result_dir) {
   paths = list.files(
     result_dir,
@@ -154,7 +135,7 @@ read_scitd_loadings = function(result_dir) {
     "\\1",
     basename(loading_paths)
   )
-  loadings = lapply(loading_paths, read_scitd_matrix)
+  loadings = lapply(loading_paths, function(path) suppressWarnings(read_numeric_matrix(path)))
   names(loadings) = factor_names
   loadings
 }
@@ -187,14 +168,14 @@ best_factor_assignment = function(correlation_matrix) {
 compare_scitd_factors = function(job_row) {
   truth_loadings = read_scitd_loadings(job_row$truth_dir)
   method_loadings = read_scitd_loadings(job_row$method_dir)
-  truth_scores = read_scitd_matrix(file.path(
+  truth_scores = suppressWarnings(read_numeric_matrix(file.path(
     job_row$truth_dir,
     "sample_scores.txt"
-  ))
-  method_scores = read_scitd_matrix(file.path(
+  )))
+  method_scores = suppressWarnings(read_numeric_matrix(file.path(
     job_row$method_dir,
     "sample_scores.txt"
-  ))
+  )))
 
   common_genes = intersect(
     rownames(truth_loadings[[1L]]),

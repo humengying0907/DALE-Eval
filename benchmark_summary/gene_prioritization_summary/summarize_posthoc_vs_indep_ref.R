@@ -1,799 +1,261 @@
-# Summarize post-hoc versus independent-reference gene prioritization.
-#
-# Notebook-style workflow:
-#   1. Edit the settings block below.
-#   2. Run from the repository root or this summary directory.
-#   3. Inspect summary_list, summary_df, and availability_summary.
-#   4. The final section writes posthoc_vs_indep_ref_summary_list.RDS.
-#
-# Comparison contract:
-#   - all selected method-specific post-hoc rankings and adapted GeneSigTest
-#     are compared with the mapped independent-reference limma ranking;
-#   - within each comparison, the alternative and independent-reference
-#     rankings use the same truth-independent candidate universe;
-#   - top N selection occurs before truth-derived acceptable-NA filtering;
-#   - selected genes are evaluated with the existing method Spearman matrix;
-#   - larger post-hoc and limma values rank first, while smaller GeneSigTest
-#     FDR values rank first;
-#   - ordinary and zero-penalized average correlations are both retained.
 
-## ---------------------------------------------------------------------------
-## Settings
-## ---------------------------------------------------------------------------
+# Summarize CTSE Spearman correlations for genes selected from different ranking sources
 
-# NULL includes every dataset with a gene_prioritization directory.
-dataset_include = NULL
+# Each source independently selects its top N genes for each cell type
+# indep_ref_limma: genes ranked by cell-type-specific limma statistics from the independent reference
+# logmean_margin: sample_logmean in the focal cell type minus the highest value among other cell types
+# logmean_contrast: sample_logmean in the focal cell type minus the average across other cell types
+# meanlog_margin: the same margin calculation, using sample_mean instead of sample_logmean
+# meanlog_mean_contrast: sample_mean in the focal cell type minus the average across other cell types
+# genesigtest_adapted_fdr: genes ranked by BH-adjusted P values from an adaptation of ENIGMA's GeneSigTest; smaller values rank first
+# Original GeneSigTest source: https://rdrr.io/github/WWXkenmo/ENIGMA_test/src/R/GeneSigTest.R
 
-# Defaults to config01, which currently has the broadest method/dataset
-# coverage. Add "config02" here to summarize both input-generation settings.
-config_include = c("config01")
+# n_genes_evaluable records the number of selected genes present in the correlation table after truth-side evaluability filtering
+# n_genes_used_for_avg_cor records the number contributing to the average after excluding undefined correlations
 
-# NULL includes every method with a Spearman matrix. Missing post-hoc sources
-# are skipped individually.
-method_include = NULL
+## settings ----
 
-# Selected method-specific post-hoc scores. The default retains all currently
-# generated post-hoc rankings. GeneSigTest is config-level and
-# method-independent, and is included separately when requested below.
-posthoc_scores = c(
+dataset_include = c(
+  "BRCA_Bassez2021",
+  "CRC_Pelka2021",
+  "LUAD_Kim2020",
+  "PBMC_1k1k",
+  "PBMC_Perez2022",
+  "ROSMAP_AD430_Mathys2023",
+  "ROSMAP_AD92_Xiong2023"
+)
+
+config_include = "config01"
+
+method_include = c(
+  "InstaPrism",
+  "EPICunmix",
+  "ENIGMAtrace",
+  "Unico",
+  "TCA",
+  "CIBERSORTx",
+  "bMIND",
+  "ENIGMAL2",
+  "BLUE",
+  "scTAPE"
+)
+
+top_gene_source_include = c(
+  "indep_ref_limma",
   "meanlog_margin",
   "meanlog_mean_contrast",
   "logmean_margin",
   "logmean_contrast",
-  "partial_r2"
-)
-include_genesigtest = TRUE
-
-top_n_values = c(
-  10L,
-  30L,
-  100L,
-  300L,
-  1000L,
-  3000L
+  "genesigtest_adapted_fdr"
 )
 
-output_file = "posthoc_vs_indep_ref_summary_list.RDS"
+top_n_values = c(10L, 30L, 100L, 300L, 1000L, 3000L)
 
 
-## ---------------------------------------------------------------------------
-## Repository setup
-## ---------------------------------------------------------------------------
+## paths and configuration ----
 
-repo_root_candidates = unique(normalizePath(
-  c(getwd(), file.path(getwd(), ".."), file.path(getwd(), "../..")),
-  mustWork = FALSE
-))
+repository_helper = file.path(
+  c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
+)
+source(repository_helper[file.exists(repository_helper)][1L])
+repo_root = find_repo_root()
+rm(repository_helper)
 
-repo_root = repo_root_candidates[file.exists(file.path(
-  repo_root_candidates,
-  "DALE_Eval", "configs", "deconv_configs.txt"
-))][1]
+source_repository_module("config_helpers.R", repo_root = repo_root)
+source_repository_module("sample_mean_nv_helpers.R", repo_root = repo_root)
+source_repository_module("gene_prioritization_helpers.R", repo_root = repo_root)
+source_repository_module("performance_summary_helpers.R", repo_root = repo_root)
 
-if (is.na(repo_root)) {
-  stop("Could not locate the ctse_benchmark repository root")
+config_row = read_deconv_config(config_include, repo_root = repo_root)
+eval_configs = read_repository_table(file.path(repo_root, "DALE_Eval", "configs", "eval_configs.txt"))
+eval_config = eval_configs[eval_configs$config_id == config_include, , drop = FALSE]
+if (nrow(eval_config) != 1L) {
+  stop("Expected exactly one evaluation config for ", config_include)
 }
-
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "config_helpers.R"
-))
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "sample_mean_nv_helpers.R"
-))
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "gene_prioritization_helpers.R"
-))
-source(file.path(
-  repo_root,
-  "DALE_Eval",
-  "modules",
-  "performance_summary_helpers.R"
-))
-
-supported_posthoc_scores = c(
-  "meanlog_margin",
-  "meanlog_mean_contrast",
-  "logmean_margin",
-  "logmean_contrast",
-  "partial_r2"
-)
-
-if (
-  length(posthoc_scores) == 0L ||
-    anyNA(posthoc_scores) ||
-    any(!posthoc_scores %in% supported_posthoc_scores)
-) {
-  stop(
-    "posthoc_scores must contain one or more of: ",
-    paste(supported_posthoc_scores, collapse = ", ")
-  )
-}
-
-posthoc_scores = unique(posthoc_scores)
-
-if (
-  length(include_genesigtest) != 1L ||
-    !is.logical(include_genesigtest) ||
-    is.na(include_genesigtest)
-) {
-  stop("include_genesigtest must be TRUE or FALSE")
-}
-
-if (
-  length(top_n_values) == 0L ||
-    anyNA(top_n_values) ||
-    any(top_n_values < 1L)
-) {
-  stop("top_n_values must contain positive integers")
-}
-
-top_n_values = unique(as.integer(top_n_values))
-
-posthoc_score_labels = c(
-  "meanlog_margin" = "Post-hoc mean-log margin",
-  "meanlog_mean_contrast" = "Post-hoc mean-log mean contrast",
-  "logmean_margin" = "Post-hoc log-mean margin",
-  "logmean_contrast" = "Post-hoc log-mean contrast",
-  "partial_r2" = "Post-hoc partial R2"
-)
-
-ranking_score_labels = c(
-  "indep_ref_limma" = "Independent reference",
-  posthoc_score_labels,
-  "genesigtest_adapted_fdr" = "Adapted GeneSigTest FDR"
-)
-
-ranking_source_by_score = c(
-  "indep_ref_limma" = "indep_ref",
-  "meanlog_margin" = "posthoc",
-  "meanlog_mean_contrast" = "posthoc",
-  "logmean_margin" = "posthoc",
-  "logmean_contrast" = "posthoc",
-  "partial_r2" = "posthoc",
-  "genesigtest_adapted_fdr" = "genesigtest"
-)
-
-ranking_decreasing_by_score = c(
-  "indep_ref_limma" = TRUE,
-  "meanlog_margin" = TRUE,
-  "meanlog_mean_contrast" = TRUE,
-  "logmean_margin" = TRUE,
-  "logmean_contrast" = TRUE,
-  "partial_r2" = TRUE,
-  "genesigtest_adapted_fdr" = FALSE
-)
-
-deconv_configs = read.delim(
-  file.path(
-    repo_root,
-    "DALE_Eval",
-    "configs",
-    "deconv_configs.txt"
-  ),
-  sep = "\t",
-  stringsAsFactors = FALSE,
-  check.names = FALSE
-)
-
-eval_configs = read.delim(
-  file.path(
-    repo_root,
-    "DALE_Eval",
-    "configs",
-    "eval_configs.txt"
-  ),
-  sep = "\t",
-  stringsAsFactors = FALSE,
-  check.names = FALSE
-)
-
+truth_type = eval_config$expected_truth_type[[1]]
+performance_slug = paste0(config_slug(config_row), "__truth-", truth_type)
+eval_sample_col = paste0("n_eval_samples_", truth_type)
 dataset_info = read_benchmark_dataset_info(repo_root)
-
-eval_sample_col_by_truth = c(
-  "meancpm" = "n_eval_samples_meancpm",
-  "sumcount_cpm" = "n_eval_samples_sumcount_cpm"
+posthoc_sources = setdiff(
+  top_gene_source_include,
+  c("indep_ref_limma", "genesigtest_adapted_fdr")
 )
 
-benchmark_root = file.path(repo_root, "Benchmarking_obj")
-datasets = sort(list.dirs(
-  benchmark_root,
-  recursive = FALSE,
-  full.names = FALSE
-))
-datasets = datasets[dir.exists(file.path(
-  benchmark_root,
-  datasets,
-  "gene_prioritization"
-))]
 
-if (!is.null(dataset_include)) {
-  datasets = datasets[datasets %in% dataset_include]
-}
-
-if (length(datasets) == 0L) {
-  stop("No datasets selected")
-}
-
-
-## ---------------------------------------------------------------------------
-## Summary helpers
-## ---------------------------------------------------------------------------
+## helpers ----
 
 empty_summary_table = function() {
   data.frame(
-    dataset = character(),
     method = character(),
-    cell_type_raw = character(),
     cell_type = character(),
     group = character(),
-    top_n = integer(),
-    ranking_source = character(),
-    ranking_score = character(),
-    comparison_score = character(),
-    ranking_label = character(),
+    top_gene_source = character(),
     avg_cor = numeric(),
-    avg_cor_with_NA_penalty = numeric(),
-    n_candidate_genes = integer(),
-    n_selected_genes = integer(),
-    n_cor_available_genes = integer(),
-    n_evaluated_genes = integer(),
-    n_constant_genes = integer(),
+    n_genes_evaluable = integer(),
+    n_genes_used_for_avg_cor = integer(),
     n_eval_samples = integer(),
     tissue = character(),
     ct_abundance = numeric(),
-    config_id = character(),
-    config_slug = character(),
-    truth_type = character(),
-    indep_ref = character(),
     stringsAsFactors = FALSE
   )
 }
 
-rank_score_vector = function(
-  score_values,
-  candidate_genes,
-  decreasing = TRUE
-) {
-  score_values = score_values[candidate_genes]
-  score_values = score_values[is.finite(score_values)]
-
-  if (length(score_values) == 0L) {
-    return(character())
-  }
-
+build_score_top_gene_groups = function(score_values, bulk_genes, decreasing) {
+  score_values = score_values[
+    is.finite(score_values) & names(score_values) %in% bulk_genes
+  ]
   gene_names = names(score_values)
   score_order = if (decreasing) {
     order(-score_values, gene_names)
   } else {
     order(score_values, gene_names)
   }
-
-  gene_names[score_order]
-}
-
-summarize_one_ranking = function(
-  ranked_genes,
-  ranking_source,
-  ranking_score,
-  ranking_label,
-  cor_values,
-  comparison_score,
-  acceptable_mask_values,
-  n_candidate_genes,
-  dataset_name,
-  method_name,
-  cell_type_raw,
-  cell_type,
-  n_eval_samples,
-  tissue,
-  ct_abundance,
-  config_id,
-  config_slug_value,
-  truth_type,
-  indep_ref
-) {
-  rows = lapply(top_n_values, function(top_n) {
-    n_selected = min(top_n, length(ranked_genes))
-    selected_genes = if (n_selected == 0L) {
-      character()
-    } else {
-      ranked_genes[seq_len(n_selected)]
-    }
-
-    cor_available_genes = selected_genes[
-      selected_genes %in% names(cor_values)
-    ]
-
-    acceptable = acceptable_mask_values[cor_available_genes]
-    acceptable[is.na(acceptable)] = FALSE
-    evaluated_genes = cor_available_genes[!acceptable]
-    values = cor_values[evaluated_genes]
-
-    finite_values = values[is.finite(values)]
-    avg_cor = if (length(finite_values) == 0L) {
-      NA_real_
-    } else {
-      mean(finite_values)
-    }
-
-    values_with_penalty = values
-    values_with_penalty[!is.finite(values_with_penalty)] = 0
-    avg_cor_with_NA_penalty = if (
-      length(values_with_penalty) == 0L
-    ) {
-      NA_real_
-    } else {
-      mean(values_with_penalty)
-    }
-
-    data.frame(
-      dataset = dataset_name,
-      method = method_name,
-      cell_type_raw = cell_type_raw,
-      cell_type = cell_type,
-      group = paste0("top_", top_n),
-      top_n = top_n,
-      ranking_source = ranking_source,
-      ranking_score = ranking_score,
-      comparison_score = comparison_score,
-      ranking_label = ranking_label,
-      avg_cor = avg_cor,
-      avg_cor_with_NA_penalty = avg_cor_with_NA_penalty,
-      n_candidate_genes = n_candidate_genes,
-      n_selected_genes = length(selected_genes),
-      n_cor_available_genes = length(cor_available_genes),
-      n_evaluated_genes = length(evaluated_genes),
-      n_constant_genes = sum(!is.finite(values)),
-      n_eval_samples = n_eval_samples,
-      tissue = tissue,
-      ct_abundance = ct_abundance,
-      config_id = config_id,
-      config_slug = config_slug_value,
-      truth_type = truth_type,
-      indep_ref = indep_ref,
-      stringsAsFactors = FALSE
-    )
-  })
-
-  do.call(rbind, rows)
-}
-
-cell_type_metadata = function(
-  dataset_name,
-  cell_type_raw,
-  cell_type,
-  truth_type
-) {
-  x = dataset_info[
-    dataset_info$dataset == dataset_name &
-      (
-        dataset_info$cell_type_raw == cell_type_raw |
-          dataset_info$cell_type == cell_type
-      ),
-    ,
-    drop = FALSE
-  ]
-
-  if (nrow(x) == 0L) {
-    return(list(
-      n_eval_samples = NA_integer_,
-      tissue = NA_character_,
-      ct_abundance = NA_real_
-    ))
-  }
-
-  eval_sample_col = unname(eval_sample_col_by_truth[truth_type])
-  n_eval_samples = if (
-    is.na(eval_sample_col) ||
-      !eval_sample_col %in% colnames(x)
-  ) {
-    NA_integer_
-  } else {
-    as.integer(x[[eval_sample_col]][1])
-  }
-
-  list(
-    n_eval_samples = n_eval_samples,
-    tissue = as.character(x$tissue[1]),
-    ct_abundance = as.numeric(x$ct_abundance[1])
+  ranked_genes = gene_names[score_order]
+  setNames(
+    lapply(top_n_values, function(top_n) head(ranked_genes, top_n)),
+    paste0("top_", top_n_values)
   )
 }
 
 
-## ---------------------------------------------------------------------------
-## Build dataset-level summary tables
-## ---------------------------------------------------------------------------
+## summarize selected datasets and methods ----
 
-summary_list = setNames(vector("list", length(datasets)), datasets)
-availability_rows = list()
+summary_list = setNames(vector("list", length(dataset_include)), dataset_include)
 
-for (dataset_name in datasets) {
+for (dataset_name in dataset_include) {
   message("Dataset: ", dataset_name)
-  dataset_rows = list()
-
-  for (config_id in config_include) {
-    config_row = deconv_configs[
-      deconv_configs$config_id == config_id,
-      ,
-      drop = FALSE
-    ]
-
-    if (nrow(config_row) != 1L) {
-      stop(
-        "Expected exactly one deconvolution config for ",
-        config_id
-      )
-    }
-
-    if (config_row$refType[[1]] != "indep") {
-      stop(
-        "This summary requires independent-reference configs: ",
-        config_id
-      )
-    }
-
-    eval_row = eval_configs[
-      eval_configs$config_id == config_id,
-      ,
-      drop = FALSE
-    ]
-    if (nrow(eval_row) != 1L) {
-      stop(
-        "Expected exactly one evaluation config for ",
-        config_id
-      )
-    }
-
-    truth_type = eval_row$expected_truth_type[[1]]
-    paths = resolve_deconv_paths(
-      dataset_name,
-      config_id,
-      repo_root = repo_root
-    )
-    config_slug_value = config_slug(config_row)
-
-    performance_dir = file.path(
-      paths$obj_dir,
-      "deconv_performance",
-      paste0(
-        config_slug_value,
-        "__truth-",
-        truth_type
-      )
-    )
-    cor_dir = file.path(performance_dir, "spearman_cor")
-
-    if (!dir.exists(cor_dir)) {
-      message("  ", config_id, ": no Spearman directory")
-      next
-    }
-
-    cor_files = sort(list.files(
-      cor_dir,
-      pattern = "\\.txt$",
-      full.names = TRUE
-    ))
-    methods = sub("\\.txt$", "", basename(cor_files))
-
-    if (!is.null(method_include)) {
-      keep = methods %in% method_include
-      cor_files = cor_files[keep]
-      methods = methods[keep]
-    }
-
-    if (length(methods) == 0L) {
-      next
-    }
-
-    mask = read_cor_na_acceptable_mask(
-      dataset_name,
-      truth_type,
-      repo_root = repo_root
-    )
-    bulk_genes = read_bulk_gene_names(
-      dataset_name,
-      config_row$bulk_input[[1]],
-      repo_root = repo_root
-    )
-
-    ref_dir = resolve_indep_ref_dir(
-      dataset_name,
-      repo_root = repo_root
-    )
-    indep_ref = basename(ref_dir)
-    limma_stats = read_limma_top_genes_csv(ref_dir)
-    indep_mapping = read_summary_indep_mapping(
-      dataset_name,
-      indep_ref,
-      repo_root = repo_root
-    )
-
-    genesigtest_path =
-      gene_prioritization_genesigtest_output_path(paths)
-    genesigtest_available =
-      include_genesigtest && file.exists(genesigtest_path)
-    genesigtest_mat = if (genesigtest_available) {
-      read_summary_numeric_matrix(genesigtest_path, required = TRUE)
-    } else {
-      NULL
-    }
-
-    if (include_genesigtest && !genesigtest_available) {
-      message("  ", config_id, ": GeneSigTest result unavailable")
-    }
-
-    n_methods_available = 0L
-
-    for (method_index in seq_along(methods)) {
-      method_name = methods[method_index]
-      cor_path = cor_files[method_index]
-
-      score_paths = gene_prioritization_method_output_paths(
-        paths,
-        method_name
-      )
-      posthoc_paths = unlist(
-        score_paths[posthoc_scores],
-        use.names = TRUE
-      )
-      posthoc_paths = posthoc_paths[file.exists(posthoc_paths)]
-
-      if (length(posthoc_paths) == 0L && !genesigtest_available) {
-        next
-      }
-
-      cor_mat = read_summary_numeric_matrix(
-        cor_path,
-        required = TRUE
-      )
-      posthoc_mats = lapply(
-        posthoc_paths,
-        read_summary_numeric_matrix,
-        required = TRUE
-      )
-      names(posthoc_mats) = names(posthoc_paths)
-      ranking_mats = posthoc_mats
-      if (genesigtest_available) {
-        ranking_mats[["genesigtest_adapted_fdr"]] = genesigtest_mat
-      }
-
-      cell_types_raw = colnames(cor_mat)
-      if (length(cell_types_raw) == 0L) {
-        next
-      }
-
-      n_methods_available = n_methods_available + 1L
-      cell_types = standardize_summary_cell_types(
-        dataset_name,
-        cell_types_raw,
-        dataset_info
-      )
-
-      for (cell_type_index in seq_along(cell_types_raw)) {
-        cell_type_raw = cell_types_raw[cell_type_index]
-        cell_type = cell_types[cell_type_index]
-
-        limma_cell_type = resolve_limma_cell_type(
-          cell_type_raw = cell_type_raw,
-          ref_type = "indep",
-          limma_stats = limma_stats,
-          indep_mapping = indep_mapping
-        )
-        if (is.na(limma_cell_type)) {
-          next
-        }
-
-        cell_type_ranking_mats = ranking_mats[
-          vapply(
-            ranking_mats,
-            function(x) cell_type_raw %in% colnames(x),
-            logical(1)
-          )
-        ]
-        if (length(cell_type_ranking_mats) == 0L) {
-          next
-        }
-
-        ranking_values = lapply(cell_type_ranking_mats, function(x) {
-          values = x[, cell_type_raw]
-          names(values) = rownames(x)
-          values
-        })
-
-        limma_values = limma_stats[, limma_cell_type]
-        names(limma_values) = rownames(limma_stats)
-
-        limma_finite_genes = names(limma_values)[
-          is.finite(limma_values)
-        ]
-
-        comparison_data = lapply(
-          names(ranking_values),
-          function(comparison_score) {
-            comparison_values =
-              ranking_values[[comparison_score]]
-            comparison_finite_genes = names(comparison_values)[
-              is.finite(comparison_values)
-            ]
-            candidate_genes = Reduce(
-              intersect,
-              list(
-                comparison_finite_genes,
-                limma_finite_genes,
-                bulk_genes
-              )
-            )
-
-            pair_values = list(
-              "indep_ref_limma" = limma_values
-            )
-            pair_values[[comparison_score]] = comparison_values
-            ranked_genes = lapply(
-              names(pair_values),
-              function(ranking_score) {
-                rank_score_vector(
-                  pair_values[[ranking_score]],
-                  candidate_genes,
-                  decreasing = unname(
-                    ranking_decreasing_by_score[ranking_score]
-                  )
-                )
-              }
-            )
-            names(ranked_genes) = names(pair_values)
-
-            list(
-              candidate_genes = candidate_genes,
-              ranked_genes = ranked_genes
-            )
-          }
-        )
-        names(comparison_data) = names(ranking_values)
-
-        cor_values = cor_mat[, cell_type_raw]
-        names(cor_values) = rownames(cor_mat)
-
-        acceptable_mask_values = rep(
-          FALSE,
-          length(cor_values)
-        )
-        names(acceptable_mask_values) = names(cor_values)
-
-        if (cell_type_raw %in% colnames(mask)) {
-          common_mask_genes = intersect(
-            names(cor_values),
-            rownames(mask)
-          )
-          acceptable_mask_values[common_mask_genes] =
-            mask[common_mask_genes, cell_type_raw] == 1
-        }
-
-        metadata = cell_type_metadata(
-          dataset_name,
-          cell_type_raw,
-          cell_type,
-          truth_type
-        )
-
-        comparison_rows = lapply(
-          names(comparison_data),
-          function(comparison_score) {
-            comparison = comparison_data[[comparison_score]]
-            ranking_rows = lapply(
-              names(comparison$ranked_genes),
-              function(ranking_score) {
-                summarize_one_ranking(
-                  ranked_genes =
-                    comparison$ranked_genes[[ranking_score]],
-                  ranking_source = unname(ranking_source_by_score[
-                    ranking_score
-                  ]),
-                  ranking_score = ranking_score,
-                  comparison_score = comparison_score,
-                  ranking_label = unname(ranking_score_labels[
-                    ranking_score
-                  ]),
-                  cor_values = cor_values,
-                  acceptable_mask_values = acceptable_mask_values,
-                  n_candidate_genes =
-                    length(comparison$candidate_genes),
-                  dataset_name = dataset_name,
-                  method_name = method_name,
-                  cell_type_raw = cell_type_raw,
-                  cell_type = cell_type,
-                  n_eval_samples = metadata$n_eval_samples,
-                  tissue = metadata$tissue,
-                  ct_abundance = metadata$ct_abundance,
-                  config_id = config_id,
-                  config_slug_value = config_slug_value,
-                  truth_type = truth_type,
-                  indep_ref = indep_ref
-                )
-              }
-            )
-            do.call(rbind, ranking_rows)
-          }
-        )
-
-        dataset_rows[[length(dataset_rows) + 1L]] =
-          do.call(rbind, comparison_rows)
-      }
-    }
-
-    availability_rows[[length(availability_rows) + 1L]] =
-      data.frame(
-        dataset = dataset_name,
-        config_id = config_id,
-        posthoc_scores = paste(posthoc_scores, collapse = ","),
-        genesigtest_available = genesigtest_available,
-        n_methods_available = n_methods_available,
-        stringsAsFactors = FALSE
-      )
-
-    message(
-      "  ",
-      config_id,
-      ": methods with available rankings = ",
-      n_methods_available,
-      "; GeneSigTest = ",
-      if (genesigtest_available) "available" else "unavailable"
-    )
+  paths = resolve_deconv_paths(dataset_name, config_include, repo_root = repo_root)
+  cor_dir = file.path(paths$obj_dir, "deconv_performance", performance_slug, "spearman_cor")
+  cor_paths = setNames(file.path(cor_dir, paste0(method_include, ".txt")), method_include)
+  missing_methods = names(cor_paths)[!file.exists(cor_paths)]
+  if (length(missing_methods) > 0L) {
+    message("  missing Spearman methods skipped: ", paste(missing_methods, collapse = ", "))
+  }
+  cor_paths = cor_paths[file.exists(cor_paths)]
+  if (length(cor_paths) == 0L) {
+    summary_list[[dataset_name]] = empty_summary_table()
+    next
   }
 
-  summary_list[[dataset_name]] = if (
-    length(dataset_rows) == 0L
-  ) {
-    empty_summary_table()
+  cor_matrices = lapply(cor_paths, read_summary_numeric_matrix, required = TRUE)
+  all_cell_types = sort(unique(unlist(lapply(cor_matrices, colnames))))
+  indep_top_groups = if ("indep_ref_limma" %in% top_gene_source_include) {
+    build_top_gene_groups_by_cell_type(
+      dataset = dataset_name,
+      config_row = config_row,
+      cell_types_raw = all_cell_types,
+      top_n_values = top_n_values,
+      repo_root = repo_root
+    )
   } else {
-    x = do.call(rbind, dataset_rows)
-    rownames(x) = NULL
-    x
+    NULL
   }
+  bulk_genes = read_bulk_gene_names(dataset_name, config_row$bulk_input[[1]], repo_root = repo_root)
+  mask = read_cor_na_acceptable_mask(dataset_name, truth_type, repo_root = repo_root)
+  dataset_annotation = dataset_info[dataset_info$dataset == dataset_name, , drop = FALSE]
+
+  genesigtest_path = gene_prioritization_genesigtest_output_path(paths)
+  genesigtest_matrix = NULL
+  if ("genesigtest_adapted_fdr" %in% top_gene_source_include) {
+    if (file.exists(genesigtest_path)) {
+      genesigtest_matrix = read_summary_numeric_matrix(genesigtest_path, required = TRUE)
+    } else {
+      message("  GeneSigTest ranking unavailable; skipped")
+    }
+  }
+
+  dataset_rows = list()
+  for (method_name in names(cor_matrices)) {
+    cor_matrix = cor_matrices[[method_name]]
+    score_paths = gene_prioritization_method_output_paths(paths, method_name, lib_norm = FALSE)
+    score_paths = unlist(score_paths[posthoc_sources], use.names = TRUE)
+    missing_sources = names(score_paths)[!file.exists(score_paths)]
+    if (length(missing_sources) > 0L) {
+      message("  ", method_name, " missing rankings skipped: ", paste(missing_sources, collapse = ", "))
+    }
+    score_paths = score_paths[file.exists(score_paths)]
+    score_matrices = lapply(score_paths, read_summary_numeric_matrix, required = TRUE)
+    if (!is.null(genesigtest_matrix)) {
+      score_matrices[["genesigtest_adapted_fdr"]] = genesigtest_matrix
+    }
+
+    cell_types_raw = colnames(cor_matrix)
+    cell_types = standardize_summary_cell_types(dataset_name, cell_types_raw, dataset_info)
+    for (cell_type_index in seq_along(cell_types_raw)) {
+      cell_type_raw = cell_types_raw[[cell_type_index]]
+      cell_type = cell_types[[cell_type_index]]
+      metadata_index = match(cell_type_raw, dataset_annotation$cell_type_raw)
+      if (is.na(metadata_index)) {
+        metadata_index = match(cell_type, dataset_annotation$cell_type)
+      }
+      metadata = dataset_annotation[metadata_index, , drop = FALSE]
+
+      cor_values = cor_matrix[, cell_type_raw]
+      names(cor_values) = rownames(cor_matrix)
+      acceptable_mask_values = setNames(rep(FALSE, length(cor_values)), names(cor_values))
+      if (cell_type_raw %in% colnames(mask)) {
+        common_mask_genes = intersect(names(cor_values), rownames(mask))
+        acceptable_mask_values[common_mask_genes] = mask[common_mask_genes, cell_type_raw] == 1
+      }
+
+      for (top_gene_source in top_gene_source_include) {
+        if (top_gene_source == "indep_ref_limma") {
+          gene_groups = indep_top_groups[[cell_type_raw]]
+        } else {
+          score_matrix = score_matrices[[top_gene_source]]
+          if (is.null(score_matrix) || !cell_type_raw %in% colnames(score_matrix)) {
+            next
+          }
+          score_values = score_matrix[, cell_type_raw]
+          names(score_values) = rownames(score_matrix)
+          gene_groups = build_score_top_gene_groups(
+            score_values,
+            bulk_genes,
+            decreasing = top_gene_source != "genesigtest_adapted_fdr"
+          )
+        }
+
+        group_summary = summarize_cor_vector_by_groups(
+          cor_values = cor_values,
+          acceptable_mask_values = acceptable_mask_values,
+          gene_groups = gene_groups
+        )
+        dataset_rows[[length(dataset_rows) + 1L]] = data.frame(
+          method = method_name,
+          cell_type = cell_type,
+          group = group_summary$group,
+          top_gene_source = top_gene_source,
+          avg_cor = group_summary$avg_cor,
+          n_genes_evaluable = group_summary$n_genes_evaluable,
+          n_genes_used_for_avg_cor = group_summary$n_genes_used_for_avg_cor,
+          n_eval_samples = metadata[[eval_sample_col]][[1]],
+          tissue = metadata$tissue[[1]],
+          ct_abundance = metadata$ct_abundance[[1]],
+          row.names = NULL,
+          stringsAsFactors = FALSE
+        )
+      }
+    }
+  }
+
+  summary_list[[dataset_name]] = if (length(dataset_rows) > 0L) {
+    dataset_summary = do.call(rbind, dataset_rows)
+    rownames(dataset_summary) = NULL
+    dataset_summary
+  } else {
+    empty_summary_table()
+  }
+  message("  summary rows: ", nrow(summary_list[[dataset_name]]))
 }
 
-summary_df = if (length(summary_list) == 0L) {
-  empty_summary_table()
-} else {
-  do.call(rbind, summary_list)
-}
-rownames(summary_df) = NULL
 
-availability_summary = if (length(availability_rows) == 0L) {
-  data.frame(
-    dataset = character(),
-    config_id = character(),
-    posthoc_scores = character(),
-    genesigtest_available = logical(),
-    n_methods_available = integer(),
-    stringsAsFactors = FALSE
-  )
-} else {
-  do.call(rbind, availability_rows)
-}
-rownames(availability_summary) = NULL
-
-
-## ---------------------------------------------------------------------------
-## Save reusable summary
-## ---------------------------------------------------------------------------
+## export ----
 
 output_path = file.path(
   repo_root,
   "benchmark_summary",
   "gene_prioritization_summary",
-  output_file
+  "posthoc_vs_indep_ref_summary_list.RDS"
 )
-
-saveRDS(summary_list, output_path)
-
+saveRDS(summary_list, file = output_path)
 message("Saved summary list: ", output_path)
-message("Rows: ", nrow(summary_df))

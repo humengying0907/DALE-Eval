@@ -1,25 +1,32 @@
-# Effect-size and reported-q DEG-call agreement between inferred/direct results
-# and truth CTSE.
-#
-# Notebook-style usage:
-# 1. Run from the repository root, benchmark_summary/, or
-#    benchmark_summary/DE_summary/.
-# 2. Edit the settings below.
-# 3. Inspect dataset_result_list, result_index, deg_call_agreement_both,
-#    deg_call_agreement_up, deg_call_agreement_down, deg_call_agreement_long,
-#    deg_call_metric_spec, and paper_metric_notes.
-# 4. Set write_outputs = TRUE only when reusable TSV exports are wanted.
-#
-# Important: this script never recalculates BH q-values. Each result is called
-# significant from the q_value reported in its own DE table.
+
+# Summarize PBMC_Perez2022 DE effect-size and DEG-call agreement between truth CTSE and two-stage/direct results
+
+# Truth and two-stage CTSE DE use two-sided limma tests; direct methods retain their native DE P values and reported q values
+# Calls require finite effect_size, p_value, and q_value, with reported q_value < de_q_cutoff (currently 0.05); q values are not recalculated here
+# up selects significant positive SLE-versus-Healthy effects; down selects negative effects; both keeps significant calls regardless of direction
+# dataset and cell_type identify the benchmark group; compared_family identifies Two-stage/Direct, compared_method the method, and compared_result their combined label
+
+# truth_universe_type identifies the gene universe: 
+# - truth_q_evaluable_indep_ref contains truth genes with finite effect_size, p_value, and q_value that occur in the assigned reference's rowMeans_sig.csv
+# - truth_q_evaluable_indep_ref_ctse additionally restricts this universe to genes present in the Two-stage result table
+# Figures 6b and S7 use truth_q_evaluable_indep_ref for both families, therefore missing genes in the ctse export that are truth DEGs will be counted as false negatives
+# n_truth_sig and n_result_sig_in_truth_universe count truth and result positives within the selected universe and direction
+# n_shared_deg = TP, n_result_only_deg = FP, and n_missed_truth_deg = FN; shared no-calls are TN
+# precision_vs_truth = TP/(TP+FP), recall_vs_truth = TP/(TP+FN), f1_vs_truth = 2*TP/(2*TP+FP+FN), and call_jaccard = TP/(TP+FP+FN)
+# Missing method genes or unavailable DE statistics are no-calls; truth positives then count as FN, reducing recall, F1, and Jaccard without directly adding an FP
+# Truth-negative no-calls count as TN; genes outside the selected universe do not enter these metrics, and zero denominators give NA
+
+# effect_size_spearman compares effects for truth-q-evaluable independent-reference genes with finite result effect_size and p_value, regardless of significance or effect direction
+# n_truth_indep_ref_tested_by_result records this paired gene count; result q_value is not required, and fewer than two genes or a constant effect-size vector gives NA
+# truth_indep_ref_tested_coverage is the paired gene count divided by the number of truth-q-evaluable independent-reference genes
+# result_indep_ref_tested_rate is the fraction of result genes in the independent reference with finite effect_size and p_value
+# coverage_warning flags either coverage rate below its configured threshold (currently 0.5); it annotates rows without removing them
+# Figure 6b derives FDR = 1 - precision_vs_truth and FNR = 1 - recall_vs_truth, describing disagreement with the truth calls
 
 
 ## settings ----
 
-dataset_include = c(
-  "PBMC_Perez2022",
-  "ROSMAP_AD430_Mathys2023"
-)
+dataset_include = "PBMC_Perez2022"
 de_q_cutoff = 0.05
 
 truth_folder = "truth_sumcount"
@@ -39,49 +46,29 @@ write_outputs = T
 
 ## paths ----
 
-working_dir = normalizePath(getwd(), mustWork = TRUE)
-
-if (
-  dir.exists(file.path(working_dir, "Benchmarking_obj")) &&
-    dir.exists(file.path(working_dir, "benchmark_summary"))
-) {
-  repo_root = working_dir
-} else if (basename(working_dir) == "benchmark_summary") {
-  repo_root = normalizePath(file.path(working_dir, ".."), mustWork = TRUE)
-} else if (
-  basename(working_dir) == "DE_summary" &&
-    basename(dirname(working_dir)) == "benchmark_summary"
-) {
-  repo_root = normalizePath(file.path(working_dir, "../.."), mustWork = TRUE)
-} else {
-  stop(
-    "Run this script from the repository root, benchmark_summary/, or ",
-    "benchmark_summary/DE_summary/."
-  )
-}
+repository_helper = file.path(
+  c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
+)
+source(repository_helper[file.exists(repository_helper)][1L])
+repo_root = find_repo_root()
+rm(repository_helper)
 
 output_dir = file.path(repo_root, "benchmark_summary", "DE_summary")
 
-ref_assignment = read.delim(
+ref_assignment = read_repository_table(
   file.path(
     repo_root,
     "DALE_Eval",
     "configs",
     "benchmark_ref_assignment.txt"
-  ),
-  check.names = FALSE,
-  stringsAsFactors = FALSE
+  )
 )
 
 
 ## helpers ----
 
 read_de_result = function(path, dataset, family, method, cell_type) {
-  x = read.delim(
-    gzfile(path),
-    check.names = FALSE,
-    stringsAsFactors = FALSE
-  )
+  x = read_repository_table(gzfile(path))
 
   required_columns = c("gene", "effect_size", "p_value", "q_value")
   missing_columns = setdiff(required_columns, names(x))
@@ -421,10 +408,7 @@ build_dataset_summary = function(dataset_name) {
     }))
   }), call_directions)
 
-  list(
-    result_index = result_index,
-    deg_call_agreement = deg_call_agreement
-  )
+  deg_call_agreement
 }
 
 
@@ -435,16 +419,9 @@ dataset_result_list = setNames(
   dataset_include
 )
 
-result_index = do.call(rbind, lapply(
-  dataset_result_list,
-  `[[`,
-  "result_index"
-))
-rownames(result_index) = NULL
-
 deg_call_agreement_list = setNames(lapply(call_directions, function(direction) {
   x = do.call(rbind, lapply(dataset_result_list, function(dataset_result) {
-    dataset_result$deg_call_agreement[[direction]]
+    dataset_result[[direction]]
   }))
   rownames(x) = NULL
 
@@ -482,192 +459,9 @@ deg_call_agreement_down = deg_call_agreement_list$down[, setdiff(
   direction_redundant_columns
 )]
 
-# Backward-compatible notebook object and unsuffixed export.
-deg_call_agreement = deg_call_agreement_both
-
-
-## metric specification for later heatmap work ----
-
-deg_call_metric_spec = data.frame(
-  id = c(
-    "result_indep_ref_tested_rate",
-    "truth_indep_ref_tested_coverage",
-    "effect_size_spearman",
-    "precision_vs_truth",
-    "recall_vs_truth",
-    "f1_vs_truth",
-    "signed_precision_vs_truth",
-    "signed_recall_vs_truth",
-    "signed_f1_vs_truth",
-    "shared_deg_direction_agreement",
-    "specificity_vs_truth",
-    "false_positive_rate_vs_truth",
-    "call_jaccard"
-  ),
-  group = c(
-    rep("Coverage", 2),
-    "Effect-size agreement",
-    rep("Reported-q call agreement", 7),
-    rep("Paper diagnostics", 2),
-    "Redundant diagnostic"
-  ),
-  label = c(
-    "Result tested rate within independent reference",
-    "Truth independent-reference tested coverage",
-    "Effect-size Spearman",
-    "Precision / TDR",
-    "Recall / sensitivity",
-    "F1",
-    "Signed precision",
-    "Signed recall",
-    "Signed F1",
-    "Shared-DEG direction",
-    "Specificity",
-    "False-positive rate",
-    "DEG Jaccard"
-  ),
-  direction = c(
-    rep("higher", 11),
-    "lower",
-    "higher"
-  ),
-  heatmap_role = c(
-    "essential QC",
-    "essential QC",
-    "primary rank agreement",
-    "primary",
-    "primary",
-    "primary unsigned summary",
-    "supporting",
-    "supporting",
-    "candidate ranking metric",
-    "supporting",
-    "diagnostic only",
-    "diagnostic only",
-    "omit when F1 is shown"
-  ),
-  stringsAsFactors = FALSE
-)
-
-metric_ids = deg_call_metric_spec$id
-
-deg_call_agreement_long = do.call(rbind, lapply(metric_ids, function(metric) {
-  data.frame(
-    dataset = deg_call_agreement$dataset,
-    cell_type = deg_call_agreement$cell_type,
-    compared_family = deg_call_agreement$compared_family,
-    compared_method = deg_call_agreement$compared_method,
-    compared_result = deg_call_agreement$compared_result,
-    truth_universe_type = deg_call_agreement$truth_universe_type,
-    n_truth_universe = deg_call_agreement$n_truth_universe,
-    coverage_warning = deg_call_agreement$coverage_warning,
-    metric = metric,
-    value = deg_call_agreement[[metric]],
-    stringsAsFactors = FALSE
-  )
-}))
-
-deg_call_agreement_long = merge(
-  deg_call_agreement_long,
-  deg_call_metric_spec,
-  by.x = "metric",
-  by.y = "id",
-  all.x = TRUE,
-  sort = FALSE
-)
-
-
-## metrics from Meng et al. (Briefings in Bioinformatics, 2023) ----
-
-# Paper: "A comprehensive assessment of cell type-specific differential
-# expression methods in bulk data", doi:10.1093/bib/bbac516.
-#
-# Its simulation truth is known and all methods are evaluated over controlled
-# gene universes. Here, truth CTSE DE is an empirical reference and method gene
-# testability differs. The mappings below therefore distinguish directly useful
-# call-agreement metrics from metrics needing a fixed-universe design.
-
-paper_metric_notes = data.frame(
-  paper_metric = c(
-    "True discovery rate (TDR)",
-    "Sensitivity",
-    "Specificity",
-    "False-positive rate",
-    "ROC curve / AUROC",
-    "TDR at fixed top-N genes",
-    "Expression-stratified sensitivity",
-    "Runtime"
-  ),
-  current_mapping = c(
-    "precision_vs_truth",
-    "recall_vs_truth",
-    "specificity_vs_truth",
-    "false_positive_rate_vs_truth",
-    "not calculated",
-    "not calculated",
-    "future stratified summary",
-    "outside DEG-call agreement"
-  ),
-  recommendation = c(
-    "Primary; use reported-q calls in the selected truth-universe type",
-    "Primary; untested method genes remain no-calls and can be missed truth DEGs",
-    "Diagnostic only; untested method genes inflate apparent true negatives",
-    "Diagnostic only; inherits the specificity/testability limitation",
-    "Defer until a fixed gene universe and missing-q score policy are prespecified",
-    "Do not use with variable available gene counts; it can reward low coverage",
-    "Relevant future analysis because the paper finds strong expression-level effects",
-    "Useful operational metric, but not evidence of biological DEG agreement"
-  ),
-  stringsAsFactors = FALSE
-)
-
-
-## inspect ----
-
-agreement_preview_columns = c(
-  "dataset",
-  "cell_type",
-  "compared_family",
-  "compared_method",
-  "truth_universe_type",
-  "n_truth_universe",
-  "n_result_tested",
-  "n_truth_indep_ref_q_evaluable",
-  "n_result_indep_ref_input",
-  "n_result_indep_ref_tested",
-  "n_truth_indep_ref_tested_by_result",
-  "result_indep_ref_tested_rate",
-  "truth_indep_ref_tested_coverage",
-  "effect_size_spearman",
-  "n_truth_sig",
-  "n_result_sig_in_truth_universe",
-  "n_shared_deg",
-  "n_missed_truth_deg",
-  "precision_vs_truth",
-  "recall_vs_truth",
-  "f1_vs_truth",
-  "signed_f1_vs_truth",
-  "coverage_warning"
-)
-
-
-print(
-  deg_call_agreement[, agreement_preview_columns],
-  row.names = FALSE,
-  digits = 3
-)
-
-
-## optional exports ----
+## export ----
 
 if (write_outputs) {
-  write.table(
-    deg_call_agreement_both,
-    file.path(output_dir, "DEG_call_agreement_summary.tsv"),
-    sep = "\t",
-    row.names = FALSE,
-    quote = FALSE
-  )
   write.table(
     deg_call_agreement_both,
     file.path(output_dir, "DEG_call_agreement_summary_both.tsv"),
@@ -685,13 +479,6 @@ if (write_outputs) {
   write.table(
     deg_call_agreement_down,
     file.path(output_dir, "DEG_call_agreement_summary_down.tsv"),
-    sep = "\t",
-    row.names = FALSE,
-    quote = FALSE
-  )
-  write.table(
-    deg_call_metric_spec,
-    file.path(output_dir, "DEG_call_metric_spec.tsv"),
     sep = "\t",
     row.names = FALSE,
     quote = FALSE

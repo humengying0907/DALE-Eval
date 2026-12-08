@@ -8,26 +8,11 @@ script_path <- if (length(file_arg) > 0) {
   normalizePath("DALE_Eval/eval/evaluate_ctse_performance.R", mustWork = FALSE)
 }
 
-find_repo_root_local <- function(start) {
-  cur <- normalizePath(start, mustWork = TRUE)
-  repeat {
-    if (
-      file.exists(file.path(cur, "DALE_Eval", "configs", "deconv_configs.txt")) &&
-        dir.exists(file.path(cur, "DALE_Eval"))
-    ) {
-      return(cur)
-    }
-    parent <- dirname(cur)
-    if (identical(parent, cur)) {
-      stop("Could not find repo root from: ", start)
-    }
-    cur <- parent
-  }
-}
-repo_root <- find_repo_root_local(dirname(script_path))
+source(file.path(dirname(script_path), "..", "modules", "repository_helpers.R"))
+repo_root <- find_repo_root(dirname(script_path))
 
-source(file.path(repo_root, "DALE_Eval", "modules", "config_helpers.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "evalu.R"))
+source_repository_module("config_helpers.R", repo_root = repo_root)
+source_repository_module("evalu.R", repo_root = repo_root)
 
 usage <- function() {
   cat(
@@ -68,39 +53,48 @@ parse_cli_args <- function(args) {
     digits = "2"
   )
 
+  required <- c("dataset", "config_id", "truth_type")
+  allowed <- c(required, names(out))
   i <- 1L
   while (i <= length(args)) {
-    key <- args[[i]]
-    if (key %in% c("--help", "-h")) {
+    key_raw <- args[[i]]
+    if (key_raw %in% c("--help", "-h")) {
       usage()
       quit(status = 0)
     }
-    if (!startsWith(key, "--")) {
-      stop("Unexpected positional argument: ", key)
+    if (!startsWith(key_raw, "--")) {
+      stop("Unexpected positional argument: ", key_raw)
     }
-    key <- gsub("-", "_", sub("^--", "", key))
-    if (i == length(args) || startsWith(args[[i + 1L]], "--")) {
-      out[[key]] <- TRUE
-      i <- i + 1L
-    } else {
-      out[[key]] <- args[[i + 1L]]
-      i <- i + 2L
+    key <- gsub("-", "_", sub("^--", "", key_raw))
+    if (!key %in% allowed) {
+      stop("Unsupported argument: ", key_raw)
     }
+    if (i == length(args) || startsWith(args[[i + 1L]], "--") || args[[i + 1L]] == "-h") {
+      stop("Missing value for argument: ", key_raw)
+    }
+    out[[key]] <- args[[i + 1L]]
+    i <- i + 2L
   }
 
-  required <- c("dataset", "config_id", "truth_type")
   missing <- required[!vapply(required, function(x) !is.null(out[[x]]) && nzchar(out[[x]]), logical(1))]
   if (length(missing) > 0) {
     usage()
     stop("Missing required arguments: ", paste(missing, collapse = ", "))
   }
 
-  out$min_frac <- as.numeric(out$min_frac)
-  out$min_n_sample <- as.integer(out$min_n_sample)
-  out$digits <- as.integer(out$digits)
+  parse_integer <- function(value, label, minimum) {
+    number <- suppressWarnings(as.numeric(value))
+    if (length(number) != 1L || !is.finite(number) || number < minimum ||
+        number != floor(number) || number > .Machine$integer.max) {
+      stop(label, " must be an integer >= ", minimum)
+    }
+    as.integer(number)
+  }
+
+  out$min_frac <- suppressWarnings(as.numeric(out$min_frac))
   if (!is.finite(out$min_frac)) stop("--min_frac must be numeric")
-  if (is.na(out$min_n_sample) || out$min_n_sample < 1) stop("--min_n_sample must be a positive integer")
-  if (is.na(out$digits) || out$digits < 0) stop("--digits must be a non-negative integer")
+  out$min_n_sample <- parse_integer(out$min_n_sample, "--min_n_sample", minimum = 1L)
+  out$digits <- parse_integer(out$digits, "--digits", minimum = 0L)
   if (!is.character(out$sample_mask) || length(out$sample_mask) != 1L) {
     stop("--sample_mask must be a path or none")
   }
@@ -132,7 +126,6 @@ read_filter_matrix <- function(spec, paths) {
 
   if (spec %in% c("truth_cellfrac", "truth_transcriptfrac")) {
     path <- file.path(paths$obj_dir, "frac_input", paste0(spec, ".txt"))
-    label <- spec
   } else if (startsWith(spec, "method:")) {
     token <- sub("^method:", "", spec)
     parts <- strsplit(token, ":", fixed = TRUE)[[1]]
@@ -152,15 +145,13 @@ read_filter_matrix <- function(spec, paths) {
       )
     }
     path <- file.path(paths$output_dir, method, filename)
-    label <- paste0("method fraction ", spec)
   } else if (file.exists(spec)) {
     path <- spec
-    label <- spec
   } else {
     stop("Unsupported --filter_frac value: ", spec)
   }
 
-  frac <- read_ctse_matrix(path, label = label)
+  frac <- read_numeric_matrix(path)
   list(path = path, matrix = frac)
 }
 
@@ -179,14 +170,7 @@ read_sample_mask <- function(spec) {
     stop("Sample mask not found: ", spec)
   }
 
-  mask <- read.delim(
-    spec,
-    sep = "\t",
-    check.names = FALSE,
-    row.names = 1
-  )
-  mask <- as.matrix(mask)
-  suppressWarnings(storage.mode(mask) <- "numeric")
+  mask <- suppressWarnings(read_numeric_matrix(spec))
 
   valid <- is.na(mask) | mask == 0 | mask == 1
   if (any(!valid)) {
@@ -227,8 +211,8 @@ evaluate_method_metric <- function(truth_files,
   diagnostics <- data.frame()
 
   for (cell_type in cell_types) {
-    truth <- read_ctse_matrix(truth_files[[cell_type]], paste0("truth ", cell_type))
-    estimate <- read_ctse_matrix(method_files[[cell_type]], paste0("estimate ", cell_type))
+    truth <- read_numeric_matrix(truth_files[[cell_type]])
+    estimate <- read_numeric_matrix(method_files[[cell_type]])
     truth <- apply_ctse_transform(truth, truth_transform)
     estimate <- apply_ctse_transform(estimate, estimate_transform)
 

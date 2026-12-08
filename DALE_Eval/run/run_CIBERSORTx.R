@@ -7,6 +7,7 @@ suppressPackageStartupMessages({
 args0 <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args0, value = TRUE)
 run_dir <- if (length(file_arg) > 0) dirname(normalizePath(sub("^--file=", "", file_arg[[1]]))) else getwd()
+source(file.path(dirname(run_dir), "modules", "repository_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "config_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "runner_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "marker_helpers.R"))
@@ -30,9 +31,7 @@ cibersortx_gene_repair_candidates <- function(gene) {
 }
 
 read_cibersortx_cell_type_output <- function(path, genes, samples, label) {
-  x <- read.delim(path, sep = "\t", check.names = FALSE, row.names = 1)
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
+  x <- read_numeric_matrix(path)
   x[is.na(x)] <- 0
 
   missing_samples <- setdiff(samples, colnames(x))
@@ -67,21 +66,21 @@ read_cibersortx_cell_type_output <- function(path, genes, samples, label) {
   keep <- rownames(x) %in% genes
   x <- x[keep, , drop = FALSE]
   if (length(dropped_output_genes) > 0) {
-    message(label, " gene-name repair dropped unmatched output genes: ", length(dropped_output_genes))
-    message("  drop examples: ", paste(head(dropped_output_genes, 3), collapse = "; "))
+    runner_message(label, " gene-name repair dropped unmatched output genes: ", length(dropped_output_genes))
+    runner_message("  drop examples: ", paste(head(dropped_output_genes, 3), collapse = "; "))
   }
 
   duplicated_genes <- unique(rownames(x)[duplicated(rownames(x))])
   if (length(duplicated_genes) > 0) {
-    message(label, " gene-name repair dropped duplicated repaired output rows: ", length(duplicated_genes))
-    message("  duplicate target examples: ", paste(head(duplicated_genes, 3), collapse = "; "))
+    runner_message(label, " gene-name repair dropped duplicated repaired output rows: ", length(duplicated_genes))
+    runner_message("  duplicate target examples: ", paste(head(duplicated_genes, 3), collapse = "; "))
     x <- x[!duplicated(rownames(x)), , drop = FALSE]
   }
 
   if (length(repaired_from) > 0) {
     examples <- paste0(head(repaired_from, 3), " -> ", head(repaired_to, 3))
-    message(label, " gene-name repair renamed output genes: ", length(repaired_from))
-    message("  repair examples: ", paste(examples, collapse = "; "))
+    runner_message(label, " gene-name repair renamed output genes: ", length(repaired_from))
+    runner_message("  repair examples: ", paste(examples, collapse = "; "))
   }
 
   matched_genes <- intersect(genes, rownames(x))
@@ -123,7 +122,7 @@ run_cibersortx_hires <- function(temp_dir, singularity_container_path, username,
   out <- system2("singularity", args = args, stdout = TRUE, stderr = TRUE)
   exit_code <- attr(out, "status")
   if (length(out) > 0) {
-    message(paste(out, collapse = "\n"))
+    runner_message(paste(out, collapse = "\n"))
   }
   if (is.null(exit_code)) 0L else exit_code
 }
@@ -153,11 +152,21 @@ top_n <- extra_arg(extra, "top_n", 100)
 keep_temp <- extra_arg(extra, "keep_temp", FALSE)
 validate_top_n_arg(extra, use_limma_top_genes, "CIBERSORTx")
 
-default_container_path <- file.path(repo_root, "DALE_Eval", "external_modules", "CIBERSORTx", "hires.sif")
-singularity_container_path <- extra_arg(extra, "singularity_container_path", default_container_path)
+singularity_container_path <- extra_arg(extra, "singularity_container_path")
+if (
+  !is.character(singularity_container_path) || length(singularity_container_path) != 1L ||
+    is.na(singularity_container_path) || !nzchar(trimws(singularity_container_path))
+) {
+  stop("CIBERSORTx requires a non-empty singularity_container_path in --extra_args or method_default_extra_configs.txt")
+}
+singularity_container_path <- path.expand(singularity_container_path)
 if (!grepl("^/", singularity_container_path)) {
   singularity_container_path <- file.path(repo_root, singularity_container_path)
 }
+if (!file.exists(singularity_container_path) || dir.exists(singularity_container_path)) {
+  stop("CIBERSORTx Singularity image file not found: ", singularity_container_path)
+}
+singularity_container_path <- normalizePath(singularity_container_path, mustWork = TRUE)
 username <- extra_arg(extra, "username")
 token <- extra_arg(extra, "token")
 if (is.null(username) || !nzchar(username)) {
@@ -166,10 +175,6 @@ if (is.null(username) || !nzchar(username)) {
 if (is.null(token) || !nzchar(token)) {
   stop("CIBERSORTx requires token in extra_args")
 }
-if (!file.exists(singularity_container_path)) {
-  stop("CIBERSORTx singularity container not found: ", singularity_container_path)
-}
-
 paths <- resolve_deconv_paths(dataset, config_id, repo_root = repo_root)
 bulk_input <- paths$config$bulk_input[[1]]
 bulk_scale <- paths$config$bulk_scale[[1]]
@@ -180,11 +185,11 @@ message_log_path <- method_message_log_path(paths, "CIBERSORTx")
 cleanup_message_log <- start_message_log(message_log_path)
 on.exit(cleanup_message_log(), add = TRUE)
 
-bulk_expr <- read_bulk(paths)
+bulk_expr <- read_numeric_matrix(paths$bulk_path)
 bulk_prep <- prepare_bulk_for_deconv(bulk_expr, paths, method = "CIBERSORTx")
 bulk_expr <- bulk_prep$bulk_expr
 validate_non_log_bulk_input(bulk_expr, bulk_input, config_id, method = "CIBERSORTx")
-frac <- read_frac_for_method(paths, repo_root = repo_root)
+frac <- read_numeric_matrix(resolve_frac_input_path(paths, repo_root = repo_root))
 sample_restriction <- restrict_to_test_samples(
   bulk_expr,
   paths,
@@ -234,34 +239,34 @@ if (use_limma_top_genes) {
 
 deconv_input_dim <- format_deconv_dim(bulk_expr)
 
-message("Running CIBERSORTx")
-message("  dataset: ", dataset)
-message("  config_id: ", config_id)
-message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
-message("  bulk_scale: ", bulk_scale)
-message("  bulk_normalization: ", bulk_normalization)
-message("  bulk_preparation: ", bulk_prep$action)
-message("  refType: ", refType)
-message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
-message("  map_cell_types: ", map_cell_types)
-message("  use_test_samples: ", use_test_samples)
-message("  use_limma_top_genes: ", use_limma_top_genes)
-message("  keep_temp: ", keep_temp)
+runner_message("Running CIBERSORTx")
+runner_message("  dataset: ", dataset)
+runner_message("  config_id: ", config_id)
+runner_message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
+runner_message("  bulk_scale: ", bulk_scale)
+runner_message("  bulk_normalization: ", bulk_normalization)
+runner_message("  bulk_preparation: ", bulk_prep$action)
+runner_message("  refType: ", refType)
+runner_message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
+runner_message("  map_cell_types: ", map_cell_types)
+runner_message("  use_test_samples: ", use_test_samples)
+runner_message("  use_limma_top_genes: ", use_limma_top_genes)
+runner_message("  keep_temp: ", keep_temp)
 if (use_limma_top_genes) {
-  message("  top_n: ", top_n)
-  message("  limma_top_gene_union: ", limma_gene_count, " genes before intersecting bulk")
-  message("  limma_top_gene_bulk_overlap: ", limma_bulk_gene_count, " genes")
-  message("  note: limma mode keeps all CIBERSORTx signature genes in addition to limma top genes")
+  runner_message("  top_n: ", top_n)
+  runner_message("  limma_top_gene_union: ", limma_gene_count, " genes before intersecting bulk")
+  runner_message("  limma_top_gene_bulk_overlap: ", limma_bulk_gene_count, " genes")
+  runner_message("  note: limma mode keeps all CIBERSORTx signature genes in addition to limma top genes")
 }
-message("  signature_input: cbsx_sig.txt (", nrow(cbsx_sig), " genes x ", ncol(cbsx_sig), " cell types)")
-message("  singularity_container_path: ", singularity_container_path)
+runner_message("  signature_input: cbsx_sig.txt (", nrow(cbsx_sig), " genes x ", ncol(cbsx_sig), " cell types)")
+runner_message("  singularity_container_path: ", singularity_container_path)
 if (!is.null(n_core) && !is.na(n_core)) {
-  message("  n_core argument ignored: ", n_core)
+  runner_message("  n_core argument ignored: ", n_core)
 }
-message("  note: CIBERSORTx HiRes is forced to 1 thread because n_core > 1 is known to fail")
+runner_message("  note: CIBERSORTx HiRes is forced to 1 thread because n_core > 1 is known to fail")
 
-message("Starting deconvolution")
-message("  deconv_input: ", deconv_input_dim)
+runner_message("Starting deconvolution")
+runner_message("  deconv_input: ", deconv_input_dim)
 
 with_runtime_log(paths, "CIBERSORTx", n_core = NA_integer_, expr = {
   if (keep_temp) {
@@ -275,7 +280,7 @@ with_runtime_log(paths, "CIBERSORTx", n_core = NA_integer_, expr = {
   }
   dir.create(temp_dir, recursive = TRUE, showWarnings = FALSE)
   if (keep_temp) {
-    message("  temp_dir: ", temp_dir)
+    runner_message("  temp_dir: ", temp_dir)
   } else {
     on.exit(unlink(temp_dir, recursive = TRUE, force = TRUE), add = TRUE)
   }
@@ -310,8 +315,8 @@ with_runtime_log(paths, "CIBERSORTx", n_core = NA_integer_, expr = {
   }
   dropped_bulk_genes <- setdiff(rownames(bulk_expr), common_genes)
   if (length(dropped_bulk_genes) > 0) {
-    message("CIBERSORTx gene-name repair/export keeps ", length(common_genes), " of ", nrow(bulk_expr), " bulk genes")
-    message("  dropped bulk gene examples: ", paste(head(dropped_bulk_genes, 3), collapse = "; "))
+    runner_message("CIBERSORTx gene-name repair/export keeps ", length(common_genes), " of ", nrow(bulk_expr), " bulk genes")
+    runner_message("  dropped bulk gene examples: ", paste(head(dropped_bulk_genes, 3), collapse = "; "))
   }
 
   Z <- array(
@@ -325,17 +330,17 @@ with_runtime_log(paths, "CIBERSORTx", n_core = NA_integer_, expr = {
 
   Z_export <- Z
   if (map_cell_types) {
-    Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root)
+    Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root, message_fn = runner_message)
   }
   message_existing_method_output(paths, "CIBERSORTx")
   write_ctse_array(Z_export, paths$output_dir, "CIBERSORTx")
 }, deconv_input = deconv_input_dim)
 
-message("Output saved")
-message("  CIBERSORTx ctse: ", file.path(paths$output_dir, "CIBERSORTx", "<cell_type>.txt.gz"))
+runner_message("Output saved")
+runner_message("  CIBERSORTx ctse: ", file.path(paths$output_dir, "CIBERSORTx", "<cell_type>.txt.gz"))
 if (map_cell_types && refType == "indep") {
-  message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
+  runner_message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
 } else {
-  message("  ctse naming note: exported cell types use reference cell type names")
+  runner_message("  ctse naming note: exported cell types use reference cell type names")
 }
-message("done")
+runner_message("done")

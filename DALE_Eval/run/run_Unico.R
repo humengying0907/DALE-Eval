@@ -8,6 +8,7 @@ suppressPackageStartupMessages({
 args0 <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args0, value = TRUE)
 run_dir <- if (length(file_arg) > 0) dirname(normalizePath(sub("^--file=", "", file_arg[[1]]))) else getwd()
+source(file.path(dirname(run_dir), "modules", "repository_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "config_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "runner_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "marker_helpers.R"))
@@ -46,10 +47,10 @@ message_log_path <- method_message_log_path(paths, "Unico")
 cleanup_message_log <- start_message_log(message_log_path)
 on.exit(cleanup_message_log(), add = TRUE)
 
-bulk_expr <- read_bulk(paths)
+bulk_expr <- read_numeric_matrix(paths$bulk_path)
 bulk_prep <- prepare_bulk_for_deconv(bulk_expr, paths, method = "Unico")
 bulk_expr <- bulk_prep$bulk_expr
-frac <- read_frac_for_method(paths, repo_root = repo_root)
+frac <- read_numeric_matrix(resolve_frac_input_path(paths, repo_root = repo_root))
 sample_restriction <- restrict_to_test_samples(
   bulk_expr,
   paths,
@@ -83,26 +84,26 @@ if (use_limma_top_genes) {
 
 deconv_input_dim <- format_deconv_dim(bulk_expr)
 
-message("Running Unico")
-message("  dataset: ", dataset)
-message("  config_id: ", config_id)
-message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
-message("  bulk_scale: ", bulk_scale)
-message("  bulk_normalization: ", bulk_normalization)
-message("  bulk_preparation: ", bulk_prep$action)
-message("  refType: ", refType)
-message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
-message("  use_test_samples: ", use_test_samples)
-message("  n_core: ", n_core)
-message("  map_cell_types: ", map_cell_types)
-message("  use_limma_top_genes: ", use_limma_top_genes)
+runner_message("Running Unico")
+runner_message("  dataset: ", dataset)
+runner_message("  config_id: ", config_id)
+runner_message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
+runner_message("  bulk_scale: ", bulk_scale)
+runner_message("  bulk_normalization: ", bulk_normalization)
+runner_message("  bulk_preparation: ", bulk_prep$action)
+runner_message("  refType: ", refType)
+runner_message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
+runner_message("  use_test_samples: ", use_test_samples)
+runner_message("  n_core: ", n_core)
+runner_message("  map_cell_types: ", map_cell_types)
+runner_message("  use_limma_top_genes: ", use_limma_top_genes)
 if (use_limma_top_genes) {
-  message("  top_n: ", top_n)
-  message("  limma_top_gene_union: ", limma_gene_count, " genes before intersecting bulk")
+  runner_message("  top_n: ", top_n)
+  runner_message("  limma_top_gene_union: ", limma_gene_count, " genes before intersecting bulk")
 }
 
-message("Starting deconvolution")
-message("  deconv_input: ", deconv_input_dim)
+runner_message("Starting deconvolution")
+runner_message("  deconv_input: ", deconv_input_dim)
 
 with_runtime_log(paths, "Unico", n_core = n_core, deconv_input = deconv_input_dim, expr = {
   params_hat <- Unico(bulk_expr, frac, C1 = NULL, C2 = NULL, num_cores = n_core)
@@ -127,18 +128,18 @@ with_runtime_log(paths, "Unico", n_core = n_core, deconv_input = deconv_input_di
 
   Z_export <- Z_hat
   if (map_cell_types) {
-    Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root)
+    Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root, message_fn = runner_message)
   }
 
   message_existing_method_output(paths, "Unico")
   write_ctse_array(Z_export, paths$output_dir, "Unico")
 })
 
-message("Output saved")
-message("  ctse: ", file.path(paths$output_dir, "Unico", "<cell_type>.txt.gz"))
+runner_message("Output saved")
+runner_message("  ctse: ", file.path(paths$output_dir, "Unico", "<cell_type>.txt.gz"))
 if (map_cell_types && refType == "indep") {
-  message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
+  runner_message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
 } else {
-  message("  ctse naming note: exported cell types use reference cell type names")
+  runner_message("  ctse naming note: exported cell types use reference cell type names")
 }
-message("done")
+runner_message("done")

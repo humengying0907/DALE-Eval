@@ -4,7 +4,7 @@ read_indep_ref_cell_type_mapping <- function(paths, repo_root) {
     stop("Independent-reference cell type mapping file not found: ", mapping_path)
   }
 
-  mapping <- read.delim(mapping_path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
+  mapping <- read_repository_table(mapping_path)
   required_cols <- c("dataset", "indep_ref", "target_cell_type", "indep_ref_cell_type")
   missing_cols <- setdiff(required_cols, colnames(mapping))
   if (length(missing_cols) > 0) {
@@ -15,7 +15,9 @@ read_indep_ref_cell_type_mapping <- function(paths, repo_root) {
   mapping[mapping$dataset == paths$dataset & mapping$indep_ref == ref_name, , drop = FALSE]
 }
 
-apply_indep_ref_cell_type_mapping <- function(z_array, paths, repo_root = find_repo_root()) {
+apply_indep_ref_cell_type_mapping <- function(
+  z_array, paths, repo_root = find_repo_root(), message_fn = base::message
+) {
   if (paths$refType != "indep") {
     return(z_array)
   }
@@ -27,13 +29,13 @@ apply_indep_ref_cell_type_mapping <- function(z_array, paths, repo_root = find_r
 
   mapping_path <- file.path(repo_root, "Indep_scReference", "cell_type_mapping.txt")
   if (!file.exists(mapping_path)) {
-    message("Independent-reference cell type mapping file not found; exporting original reference cell type names: ", mapping_path)
+    message_fn("Independent-reference cell type mapping file not found; exporting original reference cell type names: ", mapping_path)
     return(z_array)
   }
 
   mapping <- read_indep_ref_cell_type_mapping(paths, repo_root)
   if (nrow(mapping) == 0) {
-    message("No cell type mapping found for dataset=", paths$dataset, " indep_ref=", basename(paths$ref_dir), "; exporting original reference cell type names")
+    message_fn("No cell type mapping found for dataset=", paths$dataset, " indep_ref=", basename(paths$ref_dir), "; exporting original reference cell type names")
     return(z_array)
   }
 

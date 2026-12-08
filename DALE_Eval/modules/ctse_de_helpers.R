@@ -4,35 +4,11 @@
 # Helpers stop on a missing or malformed input; step6 records the error and skips
 # only that method/cell-type job.
 
-ctse_de_find_repo_root <- function(start = getwd()) {
-  current <- normalizePath(start, mustWork = TRUE)
-  repeat {
-    if (
-      dir.exists(file.path(current, "DALE_Eval")) &&
-        dir.exists(file.path(current, "Benchmarking_obj"))
-    ) {
-      return(current)
-    }
-    parent <- dirname(current)
-    if (identical(parent, current)) {
-      stop("Could not find the CTSE benchmark repository from: ", start)
-    }
-    current <- parent
-  }
-}
-
 ctse_de_read_tsv <- function(path, col_classes = NA) {
   if (!file.exists(path)) {
     stop("Missing required table: ", path)
   }
-  read.delim(
-    path,
-    sep = "\t",
-    header = TRUE,
-    stringsAsFactors = FALSE,
-    check.names = FALSE,
-    colClasses = col_classes
-  )
+  read_repository_table(path, colClasses = col_classes)
 }
 
 ctse_de_require_columns <- function(values, required, label) {
@@ -44,7 +20,7 @@ ctse_de_require_columns <- function(values, required, label) {
 }
 
 read_ctse_de_configs <- function(
-  repo_root = ctse_de_find_repo_root(),
+  repo_root = find_repo_root(),
   config_path = file.path(repo_root, "DALE_Eval", "configs", "ctse_de_configs.txt")
 ) {
   configs <- ctse_de_read_tsv(config_path, col_classes = "character")
@@ -61,7 +37,7 @@ read_ctse_de_configs <- function(
 
 read_ctse_de_config <- function(
   dataset,
-  repo_root = ctse_de_find_repo_root()
+  repo_root = find_repo_root()
 ) {
   configs <- read_ctse_de_configs(repo_root)
   row <- configs[configs$dataset == dataset, , drop = FALSE]
@@ -89,7 +65,7 @@ read_ctse_de_config <- function(
 
 ctse_de_deconv_slug <- function(
   config_id = "config02",
-  repo_root = ctse_de_find_repo_root()
+  repo_root = find_repo_root()
 ) {
   configs <- ctse_de_read_tsv(
     file.path(repo_root, "DALE_Eval", "configs", "deconv_configs.txt"),
@@ -118,7 +94,7 @@ ctse_de_deconv_slug <- function(
 ctse_de_resolve_paths <- function(
   dataset,
   config,
-  repo_root = ctse_de_find_repo_root()
+  repo_root = find_repo_root()
 ) {
   object_dir <- file.path(repo_root, "Benchmarking_obj", dataset)
   if (!dir.exists(object_dir)) {
@@ -149,21 +125,7 @@ ctse_de_read_matrix <- function(
   if (!file.exists(path)) {
     stop("Missing matrix: ", path)
   }
-  connection <- if (grepl("\\.gz$", path, ignore.case = TRUE)) {
-    gzfile(path, open = "rt")
-  } else {
-    file(path, open = "rt")
-  }
-  on.exit(close(connection), add = TRUE)
-  values <- read.delim(
-    connection,
-    header = TRUE,
-    row.names = 1L,
-    check.names = FALSE,
-    stringsAsFactors = FALSE
-  )
-  values <- as.matrix(values)
-  suppressWarnings(storage.mode(values) <- "double")
+  values <- suppressWarnings(read_numeric_matrix(path))
   if (nrow(values) == 0L || ncol(values) == 0L || any(!is.finite(values))) {
     stop("Matrix is empty, nonnumeric, or non-finite: ", path)
   }
@@ -182,7 +144,7 @@ ctse_de_read_matrix <- function(
 ctse_de_truth_files <- function(
   dataset,
   config,
-  repo_root = ctse_de_find_repo_root()
+  repo_root = find_repo_root()
 ) {
   truth_dir <- ctse_de_resolve_paths(dataset, config, repo_root)$truth_dir
   files <- list.files(truth_dir, pattern = "\\.txt\\.gz$", full.names = TRUE)
@@ -206,7 +168,7 @@ ctse_de_method_files <- function(method_dir) {
 ctse_de_read_sample_context <- function(
   dataset,
   config,
-  repo_root = ctse_de_find_repo_root()
+  repo_root = find_repo_root()
 ) {
   paths <- ctse_de_resolve_paths(dataset, config, repo_root)
   split <- ctse_de_read_tsv(paths$sample_split, col_classes = "character")
@@ -720,7 +682,7 @@ ctse_de_bind_summaries <- function(rows) {
 ctse_de_assert_output_path <- function(path, overwrite) {
   target <- normalizePath(path, mustWork = FALSE)
   benchmark_root <- normalizePath(
-    file.path(ctse_de_find_repo_root(), "Benchmarking_obj"),
+    file.path(find_repo_root(), "Benchmarking_obj"),
     mustWork = TRUE
   )
   if (!startsWith(target, paste0(benchmark_root, .Platform$file.sep))) {

@@ -8,10 +8,7 @@ read_summary_numeric_matrix <- function(path, required = TRUE) {
     return(NULL)
   }
 
-  x <- read.delim(path, sep = "\t", check.names = FALSE, row.names = 1)
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
-  x
+  read_numeric_matrix(path)
 }
 
 read_summary_csv_matrix <- function(path) {
@@ -19,10 +16,7 @@ read_summary_csv_matrix <- function(path) {
     stop("Missing CSV matrix: ", path)
   }
 
-  x <- read.delim(path, sep = ",", check.names = FALSE, row.names = 1)
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
-  x
+  read_numeric_matrix(path, sep = ",")
 }
 
 read_benchmark_dataset_info <- function(repo_root = find_repo_root()) {
@@ -31,7 +25,7 @@ read_benchmark_dataset_info <- function(repo_root = find_repo_root()) {
     stop("benchmark_dataset_info.txt not found: ", path)
   }
 
-  info <- read.delim(path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
+  info <- read_repository_table(path)
   required_cols <- c(
     "dataset", "cell_type_raw", "cell_type", "ct_abundance",
     "transcript_abundance", "sample_size", "tissue"
@@ -57,7 +51,7 @@ read_bulk_gene_names <- function(dataset, bulk_input, repo_root = find_repo_root
     stop("Bulk input not found: ", path)
   }
 
-  rownames(read.delim(path, sep = "\t", check.names = FALSE, row.names = 1))
+  read_matrix_gene_names(path)
 }
 
 read_cor_na_acceptable_mask <- function(dataset, truth_type, repo_root = find_repo_root()) {
@@ -97,7 +91,7 @@ read_summary_indep_mapping <- function(dataset, indep_ref, repo_root = find_repo
     stop("Independent-reference cell type mapping not found: ", path)
   }
 
-  mapping <- read.delim(path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
+  mapping <- read_repository_table(path)
   required_cols <- c("dataset", "indep_ref", "target_cell_type", "indep_ref_cell_type")
   missing_cols <- setdiff(required_cols, colnames(mapping))
   if (length(missing_cols) > 0L) {
@@ -184,6 +178,8 @@ summary_mean <- function(x) {
   mean(x, na.rm = TRUE)
 }
 
+# Count evaluable genes after acceptable-NA exclusions and non-missing
+# correlations contributing to avg_cor.
 summarize_cor_vector_by_groups <- function(cor_values,
                                            acceptable_mask_values,
                                            gene_groups) {
@@ -199,8 +195,8 @@ summarize_cor_vector_by_groups <- function(cor_values,
         group = group_name,
         avg_cor = NA_real_,
         avg_cor_with_NA_penalty = NA_real_,
-        n_genes = 0L,
-        n_constant_genes = 0L,
+        n_genes_evaluable = 0L,
+        n_genes_used_for_avg_cor = 0L,
         stringsAsFactors = FALSE
       )
       next
@@ -212,7 +208,6 @@ summarize_cor_vector_by_groups <- function(cor_values,
 
     keep <- !acceptable
     values_keep <- values[keep]
-    n_constant_genes <- sum(is.na(values_keep))
     values_penalized <- values_keep
     values_penalized[is.na(values_penalized)] <- 0
 
@@ -220,8 +215,8 @@ summarize_cor_vector_by_groups <- function(cor_values,
       group = group_name,
       avg_cor = summary_mean(values_keep),
       avg_cor_with_NA_penalty = if (length(values_penalized) == 0L) NA_real_ else mean(values_penalized),
-      n_genes = length(values_keep),
-      n_constant_genes = n_constant_genes,
+      n_genes_evaluable = length(values_keep),
+      n_genes_used_for_avg_cor = sum(!is.na(values_keep)),
       stringsAsFactors = FALSE
     )
   }
@@ -502,8 +497,8 @@ summarize_spearman_file <- function(dataset,
       "group",
       "avg_cor",
       "avg_cor_with_NA_penalty",
-      "n_genes",
-      "n_constant_genes",
+      "n_genes_evaluable",
+      "n_genes_used_for_avg_cor",
       "refType",
       "bulk_input",
       "bulk_normalization",

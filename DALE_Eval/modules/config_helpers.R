@@ -1,30 +1,3 @@
-find_repo_root <- function(start = getwd()) {
-  cur <- normalizePath(start, mustWork = TRUE)
-  repeat {
-    if (
-      file.exists(file.path(cur, "DALE_Eval", "configs", "deconv_configs.txt")) &&
-        dir.exists(file.path(cur, "Benchmarking_obj")) &&
-        dir.exists(file.path(cur, "DALE_Eval"))
-    ) {
-      return(cur)
-    }
-    parent <- dirname(cur)
-    if (identical(parent, cur)) {
-      stop("Could not find repo root from: ", start)
-    }
-    cur <- parent
-  }
-}
-
-script_dir <- function() {
-  args <- commandArgs(trailingOnly = FALSE)
-  file_arg <- grep("^--file=", args, value = TRUE)
-  if (length(file_arg) > 0) {
-    return(dirname(normalizePath(sub("^--file=", "", file_arg[[1]]))))
-  }
-  getwd()
-}
-
 normalize_dir <- function(path) {
   sub("/+$", "", path)
 }
@@ -57,7 +30,7 @@ config_slug <- function(config_row) {
 
 read_deconv_config <- function(config_id, repo_root = find_repo_root()) {
   config_path <- file.path(repo_root, "DALE_Eval", "configs", "deconv_configs.txt")
-  configs <- read.delim(config_path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
+  configs <- read_repository_table(config_path)
   required_cols <- c("config_id", "bulk_input", "bulk_scale", "bulk_normalization", "frac_input", "refType")
   missing_cols <- setdiff(required_cols, colnames(configs))
   if (length(missing_cols) > 0) {
@@ -78,7 +51,7 @@ find_deconv_config <- function(
   repo_root = find_repo_root()
 ) {
   config_path <- file.path(repo_root, "DALE_Eval", "configs", "deconv_configs.txt")
-  configs <- read.delim(config_path, sep = "	", stringsAsFactors = FALSE, check.names = FALSE)
+  configs <- read_repository_table(config_path)
   required_cols <- c("config_id", "bulk_input", "bulk_scale", "bulk_normalization", "frac_input", "refType")
   missing_cols <- setdiff(required_cols, colnames(configs))
   if (length(missing_cols) > 0) {
@@ -107,7 +80,7 @@ find_deconv_config <- function(
 
 resolve_indep_ref_dir <- function(dataset, repo_root = find_repo_root()) {
   assignment_path <- file.path(repo_root, "DALE_Eval", "configs", "benchmark_ref_assignment.txt")
-  assignments <- read.delim(assignment_path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
+  assignments <- read_repository_table(assignment_path)
   ref_row <- assignments[assignments$dataset == dataset, , drop = FALSE]
   if (nrow(ref_row) != 1) {
     stop("Expected exactly one independent reference assignment for dataset=", dataset)
@@ -162,12 +135,7 @@ read_scitd_config <- function(
     stop("Missing scITD config file: ", config_path)
   }
 
-  configs <- read.delim(
-    config_path,
-    sep = "\t",
-    stringsAsFactors = FALSE,
-    check.names = FALSE
-  )
+  configs <- read_repository_table(config_path)
 
   required_cols <- c(
     "scitd_config_id",
@@ -371,13 +339,7 @@ read_scitd_method_preprocessing <- function(repo_root = find_repo_root()) {
     stop("Missing scITD method preprocessing config: ", config_path)
   }
 
-  preprocessing <- read.delim(
-    config_path,
-    sep = "\t",
-    stringsAsFactors = FALSE,
-    check.names = FALSE,
-    colClasses = "character"
-  )
+  preprocessing <- read_repository_table(config_path, colClasses = "character")
 
   required_cols <- c("method", "preprocess_mode")
   missing_cols <- setdiff(required_cols, colnames(preprocessing))

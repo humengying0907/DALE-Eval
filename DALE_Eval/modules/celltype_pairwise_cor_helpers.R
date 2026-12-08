@@ -97,9 +97,7 @@ read_pairwise_ctse_matrix <- function(path, label = "CTSE matrix") {
   if (!file.exists(path)) {
     stop(label, " not found: ", path)
   }
-  x <- read.delim(path, sep = "\t", check.names = FALSE, row.names = 1)
-  x <- as.matrix(x)
-  suppressWarnings(storage.mode(x) <- "double")
+  x <- suppressWarnings(read_numeric_matrix(path))
   if (is.null(rownames(x)) || is.null(colnames(x))) {
     stop(label, " must have gene row names and sample column names: ", path)
   }
@@ -117,17 +115,7 @@ read_pairwise_test_samples <- function(obj_dir) {
   if (!file.exists(path)) {
     stop("Testing-sample split not found: ", path)
   }
-  split <- read.delim(
-    path,
-    sep = "\t",
-    stringsAsFactors = FALSE,
-    check.names = FALSE
-  )
-  required <- c("group", "sampleIDs")
-  missing <- setdiff(required, colnames(split))
-  if (length(missing) > 0L) {
-    stop("sample_split.txt missing columns: ", paste(missing, collapse = ", "))
-  }
+  split <- read_sample_split(path)
   group <- tolower(trimws(as.character(split$group)))
   samples <- as.character(split$sampleIDs[group == "test"])
   samples <- unique(samples[!is.na(samples) & nzchar(samples)])
@@ -142,7 +130,7 @@ read_pairwise_eval_config <- function(config_id, repo_root = find_repo_root()) {
   if (!file.exists(path)) {
     stop("Evaluation config table not found: ", path)
   }
-  configs <- read.delim(path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
+  configs <- read_repository_table(path)
   required <- c("config_id", "expected_truth_type")
   missing <- setdiff(required, colnames(configs))
   if (length(missing) > 0L) {

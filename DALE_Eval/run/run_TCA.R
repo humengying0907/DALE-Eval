@@ -8,6 +8,7 @@ suppressPackageStartupMessages({
 args0 <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args0, value = TRUE)
 run_dir <- if (length(file_arg) > 0) dirname(normalizePath(sub("^--file=", "", file_arg[[1]]))) else getwd()
+source(file.path(dirname(run_dir), "modules", "repository_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "config_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "runner_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "marker_helpers.R"))
@@ -46,10 +47,10 @@ message_log_path <- method_message_log_path(paths, "TCA")
 cleanup_message_log <- start_message_log(message_log_path)
 on.exit(cleanup_message_log(), add = TRUE)
 
-bulk_expr <- read_bulk(paths)
+bulk_expr <- read_numeric_matrix(paths$bulk_path)
 bulk_prep <- prepare_bulk_for_deconv(bulk_expr, paths, method = "TCA")
 bulk_expr <- bulk_prep$bulk_expr
-frac <- read_frac_for_method(paths, repo_root = repo_root)
+frac <- read_numeric_matrix(resolve_frac_input_path(paths, repo_root = repo_root))
 sample_restriction <- restrict_to_test_samples(
   bulk_expr,
   paths,
@@ -65,7 +66,7 @@ bulk_input_dim <- format_deconv_dim(bulk_expr)
 log_bulk <- prepare_log_bulk_input(bulk_expr, bulk_input, config_id, method = "TCA")
 X <- log_bulk$bulk_expr
 
-# Preserve archived TCA behavior: exclude genes with logged variance <= 1e-8.
+# Exclude near-constant genes to satisfy TCA's minimum input variance requirement (1e-8).
 gene_var <- matrixStats::rowVars(X)
 keep_genes <- is.finite(gene_var) & gene_var > 1e-8
 X <- X[keep_genes, , drop = FALSE]
@@ -86,26 +87,26 @@ if (use_limma_top_genes) {
 
 deconv_input_dim <- format_deconv_dim(X)
 
-message("Running TCA")
-message("  dataset: ", dataset)
-message("  config_id: ", config_id)
-message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
-message("  bulk_scale: ", bulk_scale)
-message("  bulk_normalization: ", bulk_normalization)
-message("  bulk_preparation: ", bulk_prep$action)
-message("  refType: ", refType)
-message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
-message("  use_test_samples: ", use_test_samples)
-message("  n_core: ", n_core)
-message("  map_cell_types: ", map_cell_types)
-message("  use_limma_top_genes: ", use_limma_top_genes)
+runner_message("Running TCA")
+runner_message("  dataset: ", dataset)
+runner_message("  config_id: ", config_id)
+runner_message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
+runner_message("  bulk_scale: ", bulk_scale)
+runner_message("  bulk_normalization: ", bulk_normalization)
+runner_message("  bulk_preparation: ", bulk_prep$action)
+runner_message("  refType: ", refType)
+runner_message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
+runner_message("  use_test_samples: ", use_test_samples)
+runner_message("  n_core: ", n_core)
+runner_message("  map_cell_types: ", map_cell_types)
+runner_message("  use_limma_top_genes: ", use_limma_top_genes)
 if (use_limma_top_genes) {
-  message("  top_n: ", top_n)
-  message("  limma_top_gene_union: ", limma_gene_count, " genes before intersecting bulk")
+  runner_message("  top_n: ", top_n)
+  runner_message("  limma_top_gene_union: ", limma_gene_count, " genes before intersecting bulk")
 }
-message("  note: ", log_bulk$note)
-message("Starting deconvolution")
-message("  deconv_input: ", deconv_input_dim)
+runner_message("  note: ", log_bulk$note)
+runner_message("Starting deconvolution")
+runner_message("  deconv_input: ", deconv_input_dim)
 
 with_runtime_log(paths, "TCA", n_core = n_core, deconv_input = deconv_input_dim, expr = {
   TCA_res <- tca(X = X, W = frac, parallel = TRUE, num_cores = n_core)
@@ -134,18 +135,18 @@ with_runtime_log(paths, "TCA", n_core = n_core, deconv_input = deconv_input_dim,
 
   Z_export <- Z_array
   if (map_cell_types) {
-    Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root)
+    Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root, message_fn = runner_message)
   }
 
   message_existing_method_output(paths, "TCA")
   write_ctse_array(Z_export, paths$output_dir, "TCA")
 })
 
-message("Output saved")
-message("  ctse: ", file.path(paths$output_dir, "TCA", "<cell_type>.txt.gz"))
+runner_message("Output saved")
+runner_message("  ctse: ", file.path(paths$output_dir, "TCA", "<cell_type>.txt.gz"))
 if (map_cell_types && refType == "indep") {
-  message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
+  runner_message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
 } else {
-  message("  ctse naming note: exported cell types use reference cell type names")
+  runner_message("  ctse naming note: exported cell types use reference cell type names")
 }
-message("done")
+runner_message("done")

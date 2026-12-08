@@ -31,6 +31,7 @@ from runner_helpers import (  # noqa: E402
     read_indep_ref_cell_type_mapping,
     read_test_samples,
     resolve_deconv_paths,
+    resolve_module_path,
     start_runtime_log,
     validate_extra_args,
     write_prepared_bulk_tsv_for_deconv,
@@ -631,6 +632,7 @@ def main() -> None:
     validate_extra_args(
         extra,
         {
+            "module_path",
             "map_cell_types",
             "use_test_samples",
             "cell_type_col",
@@ -666,7 +668,19 @@ def main() -> None:
         raise ValueError("sample_col must be a non-empty obs column name")
     run_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-    blue_dir = repo_root / "DALE_Eval" / "external_modules" / "BLUE"
+    blue_dir = resolve_module_path(
+        repo_root,
+        extra_arg(extra, "module_path"),
+        METHOD,
+        required_files=(
+            "scripts/deconv/00_combine_sc_h5ads.py",
+            "scripts/deconv/01_build_gene_lists.py",
+            "scripts/deconv/02_simulate_pseudobulk.py",
+            "scripts/deconv/03_preprocess_bulk.py",
+            "scripts/deconv/04_train_unet.py",
+            "scripts/deconv/05_predict_bulk.py",
+        ),
+    )
     paths = resolve_deconv_paths(dataset, config_id, repo_root)
     if paths.ref_type == "self":
         raise ValueError(
@@ -748,6 +762,7 @@ def main() -> None:
     bulk_input = paths.config["bulk_input"]
     frac_input = paths.config["frac_input"]
     print("Running BLUE")
+    print(f"  module_path: {blue_dir}")
     print(f"  dataset: {dataset}")
     print(f"  config_id: {config_id}")
     print(f"  bulk_input: {bulk_input} ({deconv_input})")

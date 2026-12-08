@@ -37,6 +37,7 @@ from runner_helpers import (  # noqa: E402
     read_indep_ref_cell_type_mapping,
     read_test_samples,
     resolve_deconv_paths,
+    resolve_module_path,
     start_runtime_log,
     validate_extra_args,
 )
@@ -420,13 +421,21 @@ def run_sctape(
     celltype_mapping: dict[str, str],
     workdir: Path,
     cell_type_col: str,
+    module_path: Path,
 ):
     import numpy as np
     import torch
     from torch.optim import Adam
 
-    tape_root = RUN_DIR.parent / "external_modules" / "TAPE"
-    sys.path.insert(0, str(tape_root))
+    sys.path.insert(0, str(module_path))
+
+    import TAPE
+
+    tape_source = getattr(TAPE, "__file__", None)
+    expected_source = module_path / "TAPE" / "__init__.py"
+    if tape_source is None or Path(tape_source).resolve() != expected_source.resolve():
+        raise ImportError(f"scTAPE must import TAPE from {expected_source}; imported {tape_source}")
+    print(f"  TAPE_package: {tape_source}")
 
     from torch.utils.data import DataLoader
 
@@ -539,7 +548,20 @@ def main() -> None:
     args = parse_args()
     repo_root = find_repo_root(RUN_DIR)
     extra = apply_method_default_extra_args(parse_extra_args(args.extra_args), "scTAPE", repo_root)
-    validate_extra_args(extra, {"map_cell_types", "use_test_samples", "cell_type_col", "sample_col", "celltype_mapping_yaml", "keep_temp", "ref_sample_subset", "ref_sample_subset_n"}, METHOD)
+    validate_extra_args(extra, {"module_path", "map_cell_types", "use_test_samples", "cell_type_col", "sample_col", "celltype_mapping_yaml", "keep_temp", "ref_sample_subset", "ref_sample_subset_n"}, METHOD)
+
+    module_path = resolve_module_path(
+        repo_root,
+        extra_arg(extra, "module_path"),
+        METHOD,
+        required_files=(
+            "TAPE/__init__.py",
+            "TAPE/utils.py",
+            "TAPE/model.py",
+            "TAPE/simulation.py",
+            "TAPE/train.py",
+        ),
+    )
 
     dataset = args.dataset
     config_id = args.config_id
@@ -612,6 +634,7 @@ def main() -> None:
     )
 
     print("Running scTAPE")
+    print(f"  module_path: {module_path}")
     print(f"  dataset: {dataset}")
     print(f"  config_id: {config_id}")
     print(f"  bulk_input: {paths.config['bulk_input']} ({bulk_input_dim})")
@@ -642,7 +665,10 @@ def main() -> None:
 
     runtime_entry = start_runtime_log(paths, METHOD, n_core=n_core, deconv_input=bulk_input_dim, log_path=str(message_log_path))
     try:
-        cell_type_sigm, pred_frac, n_model_genes, loss_plot_path = run_sctape(reference_h5ad, bulk_df, hyper, celltype_mapping, workdir, cell_type_col)
+        cell_type_sigm, pred_frac, n_model_genes, loss_plot_path = run_sctape(
+            reference_h5ad, bulk_df, hyper, celltype_mapping, workdir, cell_type_col,
+            module_path=module_path,
+        )
         export_mapping = read_indep_ref_cell_type_mapping(paths, repo_root) if map_cell_types else {}
         export_sctape_outputs(cell_type_sigm, pred_frac, paths.output_dir, export_mapping)
     except KeyboardInterrupt:

@@ -1,95 +1,59 @@
-# Summarize the effect of high-fraction sample filtering on CTSE gene correlation.
-#
-# Notebook-style workflow:
-#   1. Edit the settings block if needed.
-#   2. Run from repo root or benchmark_summary/sample_filter_effect_summary/.
-#   3. Inspect the messages and the RDS written beside this script.
-#
-# Comparison:
-#   - all-sample correlations from spearman_cor/
-#   - filtered correlations from spearman_cor_highFrac_sample/
-#   - config01 uses meancpm truth and truth_cellfrac > 0.001
-#   - config02 uses sumcount_cpm truth and truth_transcriptfrac > 0.001
-#   - filtered samples additionally require the config-specific InstaPrism
-#     fraction mask to equal 1, corresponding to InstaPrism fraction > 0.1
-#
-# Gene selection:
-#   - top-N genes are ranked by the independent-reference limma statistic
-#   - the original top N are selected before truth eligibility is applied
-#   - filtered-sample truth eligibility requires at least min_n_sample samples
-#     and nonconstant truth CTSE across those filtered samples
-#   - one exact gene set is shared by the paired method correlations and all
-#     four bulk-baseline correlations in each output row
-#
-# Sample counts:
-#   - n_eval_samples_all is recalculated as:
-#       test samples intersect truth CTSE samples intersect truth fraction > 0.001
-#   - n_eval_samples_filtered additionally intersects the high-fraction mask
-#   - these counts match evaluation under the benchmark contract that every
-#     method exports all test samples
-#
-# NA summaries:
-#   - unpenalized averages omit non-finite method correlations
-#   - penalty averages replace non-finite method correlations with na_penalty
-#   - when filtered truth has fewer than min_n_sample samples, rows are retained
-#     with n_genes = 0 and correlation summaries equal to NA
-#
-# Output:
-#   benchmark_summary/sample_filter_effect_summary/
-#     all_vs_highFrac_samples_summary_list.RDS
-#
-# Each dataset element contains:
-#   method, cell_type, group, n_genes,
-#   n_eval_samples_all, n_eval_samples_filtered,
-#   avg_cor_all_samples, avg_cor_all_samples_with_NA_penalty,
-#   avg_cor_filtered_samples, avg_cor_filtered_samples_with_NA_penalty,
-#   avg_cor_bulk_all_samples, avg_cor_bulk_filtered_samples,
-#   avg_cor_bulk_truthFrac_regressed_all_samples,
-#   avg_cor_bulk_truthFrac_regressed_filtered_samples,
-#   config
 
-## ---------------------------------------------------------------------------
-## Settings
-## ---------------------------------------------------------------------------
+# Summarize CTSE Spearman correlations when spearman cor is calculated using all samples vs filtered samples
 
-dataset_include <- NULL
-config_include <- c("config01", "config02")
-method_include <- NULL
+# highfrac cor was originally computed using DALE_Eval/eval/evaluate_ctse_performance.R, which use InstPrism frac to define xxx and calcuate spearman cor
+# Important note: sample filtering can alter truth-side evaluability, for example by leaving fewer than 10 eligible samples or making truth expression constant
+# Therefore, the top N summary includes only genes shared by both correlation tables that remain truth-evaluable after high-fraction filtering
+# Results can therefore differ from those in ctse_spearman_cor_summary/
 
-top_n_values <- c(10L, 30L, 100L, 300L, 1000L, 3000L, 10000L)
-min_frac <- 0.001
-min_n_sample <- 10L
-na_penalty <- 0
-digits <- 6L
 
-## ---------------------------------------------------------------------------
-## Setup
-## ---------------------------------------------------------------------------
+## settings ----
 
-script_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
-script_path <- if (length(script_arg) > 0L) {
-  sub("^--file=", "", script_arg[[1]])
-} else {
-  ""
-}
-script_dir <- if (nzchar(script_path)) {
-  dirname(normalizePath(script_path, mustWork = FALSE))
-} else {
-  normalizePath(".", mustWork = FALSE)
-}
+dataset_include = c(
+  "BRCA_Bassez2021",
+  "CRC_Pelka2021",
+  "LUAD_Kim2020",
+  "PBMC_1k1k",
+  "PBMC_Perez2022",
+  #"PBMC_refined_1k1k",
+  #"PBMC_refined_Perez2022",
+  "ROSMAP_AD430_Mathys2023",
+  "ROSMAP_AD92_Xiong2023"
+)
 
-repo_root_candidates <- unique(normalizePath(
-  c(".", "..", "../..", file.path(script_dir, "..", "..")),
-  mustWork = FALSE
-))
-repo_root_matches <- repo_root_candidates[
-  file.exists(file.path(repo_root_candidates, "Benchmarking_obj")) &
-    file.exists(file.path(repo_root_candidates, "DALE_Eval", "configs", "deconv_configs.txt"))
-]
-if (length(repo_root_matches) == 0L) {
-  stop("Run from repo root or benchmark_summary/sample_filter_effect_summary/")
-}
-repo_root <- normalizePath(repo_root_matches[[1]])
+config_include = c("config01", "config02")
+
+method_include = c(
+  "InstaPrism",
+  "EPICunmix",
+  "ENIGMAtrace",
+  "Unico",
+  "TCA",
+  "CIBERSORTx",
+  "bMIND",
+  "ENIGMAL2",
+  "BLUE",
+  "scTAPE",
+  "bulk",
+  "bulk_truthFrac_regressed",
+  "bulk_InstaPrismFrac_regressed"
+)
+
+top_n_values = c(10L, 30L, 100L, 300L, 1000L, 3000L, 10000L)
+min_frac = 0.001
+min_n_sample = 10L
+digits = 6L
+
+
+## paths and configuration ----
+
+repository_helper = file.path(
+  c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
+)
+source(repository_helper[file.exists(repository_helper)][1L])
+repo_root = find_repo_root()
+rm(repository_helper)
+source_repository_module("config_helpers.R", repo_root = repo_root)
 
 validate_values <- function(values, allowed, label) {
   bad <- setdiff(values, allowed)
@@ -115,24 +79,9 @@ deconv_config_path <- file.path(
   "deconv_configs.txt"
 )
 
-assignments <- read.delim(
-  assignment_path,
-  sep = "\t",
-  stringsAsFactors = FALSE,
-  check.names = FALSE
-)
-cell_type_mapping <- read.delim(
-  mapping_path,
-  sep = "\t",
-  stringsAsFactors = FALSE,
-  check.names = FALSE
-)
-deconv_configs <- read.delim(
-  deconv_config_path,
-  sep = "\t",
-  stringsAsFactors = FALSE,
-  check.names = FALSE
-)
+assignments <- read_repository_table(assignment_path)
+cell_type_mapping <- read_repository_table(mapping_path)
+deconv_configs <- read_repository_table(deconv_config_path)
 
 config_specs <- data.frame(
   config = c("config01", "config02"),
@@ -157,75 +106,25 @@ group_names <- c(
   "all_genes"
 )
 
-datasets <- list.dirs(benchmark_root, full.names = FALSE, recursive = FALSE)
+datasets <- dataset_include
 datasets <- datasets[file.exists(file.path(benchmark_root, datasets, "deconv_performance"))]
-if (!is.null(dataset_include)) {
-  datasets <- intersect(datasets, dataset_include)
-}
-datasets <- sort(datasets)
 
 if (length(datasets) == 0L) {
   stop("No datasets selected")
 }
 
-## ---------------------------------------------------------------------------
-## Helpers
-## ---------------------------------------------------------------------------
 
-config_slug <- function(config_id) {
-  config_row <- deconv_configs[
-    deconv_configs$config_id == config_id,
-    ,
-    drop = FALSE
-  ]
-  if (nrow(config_row) != 1L) {
-    stop("Expected exactly one deconvolution config row for ", config_id)
-  }
+## helpers ----
 
-  slug <- paste0(
-    config_id,
-    "_bulk-", config_row$bulk_input[[1]],
-    "__frac-", config_row$frac_input[[1]],
-    "__ref-", config_row$refType[[1]]
-  )
-  if (tolower(config_row$bulk_normalization[[1]]) != "cpm") {
-    slug <- paste0(
-      slug,
-      "__norm-",
-      config_row$bulk_normalization[[1]]
-    )
-  }
-  slug
-}
-
-read_numeric_matrix <- function(path, label, na_to_zero = FALSE) {
+read_comparison_matrix <- function(path, label, na_to_zero = FALSE) {
   if (!file.exists(path)) {
     stop(label, " not found: ", path)
   }
-  x <- read.delim(
-    path,
-    sep = "\t",
-    check.names = FALSE,
-    row.names = 1
-  )
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
+  x <- read_numeric_matrix(path)
   if (na_to_zero) {
     x[is.na(x)] <- 0
   }
   x
-}
-
-read_truth_files <- function(truth_dir) {
-  paths <- list.files(
-    truth_dir,
-    pattern = "[.]txt([.]gz)?$",
-    full.names = TRUE
-  )
-  stats::setNames(
-    paths,
-    sub("[.]txt([.]gz)?$", "", basename(paths))
-  )
 }
 
 read_named_cor_files <- function(cor_dir) {
@@ -252,15 +151,6 @@ mean_correlation <- function(values) {
   round(mean(finite_values), digits)
 }
 
-mean_correlation_with_penalty <- function(values) {
-  values <- as.numeric(values)
-  if (length(values) == 0L) {
-    return(NA_real_)
-  }
-  values[!is.finite(values)] <- na_penalty
-  round(mean(values), digits)
-}
-
 truth_variable_genes <- function(truth, samples) {
   if (length(samples) < min_n_sample) {
     return(character())
@@ -283,25 +173,20 @@ empty_summary_table <- function() {
     method = character(),
     cell_type = character(),
     group = character(),
-    n_genes = integer(),
+    n_genes_evaluable = integer(),
+    n_genes_used_for_avg_cor_all_samples = integer(),
+    n_genes_used_for_avg_cor_filtered_samples = integer(),
     n_eval_samples_all = integer(),
     n_eval_samples_filtered = integer(),
     avg_cor_all_samples = numeric(),
-    avg_cor_all_samples_with_NA_penalty = numeric(),
     avg_cor_filtered_samples = numeric(),
-    avg_cor_filtered_samples_with_NA_penalty = numeric(),
-    avg_cor_bulk_all_samples = numeric(),
-    avg_cor_bulk_filtered_samples = numeric(),
-    avg_cor_bulk_truthFrac_regressed_all_samples = numeric(),
-    avg_cor_bulk_truthFrac_regressed_filtered_samples = numeric(),
     config = character(),
     stringsAsFactors = FALSE
   )
 }
 
-## ---------------------------------------------------------------------------
-## Build Paired All-Sample Versus High-Fraction Summaries
-## ---------------------------------------------------------------------------
+
+## compare all samples and high-fraction samples ----
 
 summary_list <- stats::setNames(vector("list", length(datasets)), datasets)
 
@@ -327,12 +212,7 @@ for (dataset_name in datasets) {
     next
   }
 
-  split_table <- read.delim(
-    split_path,
-    sep = "\t",
-    stringsAsFactors = FALSE,
-    check.names = FALSE
-  )
+  split_table <- read_repository_table(split_path)
   if (!all(c("group", "sampleIDs") %in% colnames(split_table))) {
     stop("Unexpected sample split columns: ", split_path)
   }
@@ -382,7 +262,7 @@ for (dataset_name in datasets) {
     performance_dir <- file.path(
       dataset_root,
       "deconv_performance",
-      paste0(config_slug(config_id), "__truth-", truth_type)
+      paste0(config_slug(read_deconv_config(config_id, repo_root = repo_root)), "__truth-", truth_type)
     )
     all_cor_dir <- file.path(performance_dir, "spearman_cor")
     filtered_cor_dir <- file.path(
@@ -414,34 +294,32 @@ for (dataset_name in datasets) {
       "bulk_baseline",
       "spearman_cor_highFrac_sample"
     )
-    baseline_raw_name <- paste0(
-      "truth-", truth_type,
-      "__", recipe_id,
-      ".txt"
-    )
-    baseline_regressed_name <- paste0(
-      "truth-", truth_type,
-      "__", recipe_id,
-      "__regress-", regress_frac_name,
-      ".txt"
-    )
-    baseline_paths <- c(
-      bulk_all = file.path(baseline_all_dir, baseline_raw_name),
-      bulk_filtered = file.path(baseline_filtered_dir, baseline_raw_name),
-      regressed_all = file.path(baseline_all_dir, baseline_regressed_name),
-      regressed_filtered = file.path(
-        baseline_filtered_dir,
-        baseline_regressed_name
+    baseline_names <- c(
+      bulk = paste0(
+        "truth-", truth_type, "__", recipe_id, ".txt"
+      ),
+      bulk_truthFrac_regressed = paste0(
+        "truth-", truth_type, "__", recipe_id,
+        "__regress-", regress_frac_name, ".txt"
+      ),
+      bulk_InstaPrismFrac_regressed = paste0(
+        "truth-", truth_type, "__", recipe_id,
+        "__regress-InstaPrismfrac_", config_id, ".txt"
       )
+    )
+    baseline_all_paths <- stats::setNames(
+      file.path(baseline_all_dir, baseline_names),
+      names(baseline_names)
+    )
+    baseline_filtered_paths <- stats::setNames(
+      file.path(baseline_filtered_dir, baseline_names),
+      names(baseline_names)
     )
 
     required_paths <- c(
-      "all-sample correlation directory" = all_cor_dir,
-      "filtered correlation directory" = filtered_cor_dir,
       "truth directory" = truth_dir,
       "fraction filter" = filter_frac_path,
-      "sample mask" = sample_mask_path,
-      baseline_paths
+      "sample mask" = sample_mask_path
     )
     missing_required <- names(required_paths)[!file.exists(required_paths)]
     if (length(missing_required) > 0L) {
@@ -454,60 +332,50 @@ for (dataset_name in datasets) {
 
     all_method_files <- read_named_cor_files(all_cor_dir)
     filtered_method_files <- read_named_cor_files(filtered_cor_dir)
-    methods <- sort(intersect(
-      names(all_method_files),
-      names(filtered_method_files)
-    ))
-    if (!is.null(method_include)) {
-      methods <- intersect(methods, method_include)
+    methods <- intersect(
+      setdiff(method_include, names(baseline_names)),
+      intersect(names(all_method_files), names(filtered_method_files))
+    )
+
+    # Every selected method or baseline needs both saved correlation files.
+    baseline_selected <- names(baseline_names) %in% method_include
+    baseline_available <- file.exists(baseline_all_paths) &
+      file.exists(baseline_filtered_paths) & baseline_selected
+    if (any(baseline_selected & !baseline_available)) {
+      message(
+        "    skip baselines without paired correlation files: ",
+        paste(names(baseline_names)[baseline_selected & !baseline_available], collapse = ", ")
+      )
     }
+    all_method_files <- c(
+      all_method_files[methods],
+      baseline_all_paths[baseline_available]
+    )
+    filtered_method_files <- c(
+      filtered_method_files[methods],
+      baseline_filtered_paths[baseline_available]
+    )
+    methods <- names(all_method_files)
     if (length(methods) == 0L) {
-      message("    skip config: no paired method correlation files")
+      message("    skip config: no paired method or baseline correlation files")
       next
     }
 
-    truth_files <- read_truth_files(truth_dir)
-    filter_frac <- read_numeric_matrix(
+    truth_files <- if (dir.exists(truth_dir)) find_ctse_files(truth_dir) else stats::setNames(character(), character())
+    filter_frac <- read_comparison_matrix(
       filter_frac_path,
       "truth fraction filter"
     )
-    sample_mask <- read_numeric_matrix(
+    sample_mask <- read_comparison_matrix(
       sample_mask_path,
       "high-fraction sample mask"
     )
-    baseline_bulk_all <- read_numeric_matrix(
-      baseline_paths[["bulk_all"]],
-      "all-sample bulk baseline"
-    )
-    baseline_bulk_filtered <- read_numeric_matrix(
-      baseline_paths[["bulk_filtered"]],
-      "filtered bulk baseline"
-    )
-    baseline_regressed_all <- read_numeric_matrix(
-      baseline_paths[["regressed_all"]],
-      "all-sample truth-fraction-regressed baseline"
-    )
-    baseline_regressed_filtered <- read_numeric_matrix(
-      baseline_paths[["regressed_filtered"]],
-      "filtered truth-fraction-regressed baseline"
-    )
-
     mapped_cell_types <- intersect(
       dataset_mapping$target_cell_type,
       names(truth_files)
     )
     mapped_cell_types <- intersect(mapped_cell_types, colnames(filter_frac))
     mapped_cell_types <- intersect(mapped_cell_types, colnames(sample_mask))
-    mapped_cell_types <- Reduce(
-      intersect,
-      list(
-        mapped_cell_types,
-        colnames(baseline_bulk_all),
-        colnames(baseline_bulk_filtered),
-        colnames(baseline_regressed_all),
-        colnames(baseline_regressed_filtered)
-      )
-    )
     mapped_cell_types <- sort(unique(mapped_cell_types))
 
     for (cell_type in mapped_cell_types) {
@@ -533,7 +401,7 @@ for (dataset_name in datasets) {
         next
       }
 
-      truth <- read_numeric_matrix(
+      truth <- read_comparison_matrix(
         truth_files[[cell_type]],
         paste0("truth CTSE for ", cell_type),
         na_to_zero = TRUE
@@ -571,14 +439,14 @@ for (dataset_name in datasets) {
         function(top_n) head(ranked_genes, top_n)
       )
       names(selected_gene_groups) <- paste0("top_", top_n_values)
-      selected_gene_groups[["all_genes"]] <- ranked_genes
+      # all_genes is selected per method below without a limma gene restriction.
 
       for (method_name in methods) {
-        method_all <- read_numeric_matrix(
+        method_all <- read_comparison_matrix(
           all_method_files[[method_name]],
           paste0("all-sample correlation for ", method_name)
         )
-        method_filtered <- read_numeric_matrix(
+        method_filtered <- read_comparison_matrix(
           filtered_method_files[[method_name]],
           paste0("filtered correlation for ", method_name)
         )
@@ -600,62 +468,38 @@ for (dataset_name in datasets) {
           list(
             eligible_genes,
             rownames(method_all),
-            rownames(method_filtered),
-            rownames(baseline_bulk_all),
-            rownames(baseline_bulk_filtered),
-            rownames(baseline_regressed_all),
-            rownames(baseline_regressed_filtered)
+            rownames(method_filtered)
           )
         )
 
         for (group_name in group_names) {
-          genes <- intersect(
-            selected_gene_groups[[group_name]],
+          genes <- if (group_name == "all_genes") {
             available_genes
-          )
-          n_genes <- length(genes)
+          } else {
+            intersect(selected_gene_groups[[group_name]], available_genes)
+          }
+          n_genes_evaluable <- length(genes)
 
-          if (n_genes == 0L) {
+          if (n_genes_evaluable == 0L) {
             method_all_values <- numeric()
             method_filtered_values <- numeric()
-            bulk_all_values <- numeric()
-            bulk_filtered_values <- numeric()
-            regressed_all_values <- numeric()
-            regressed_filtered_values <- numeric()
           } else {
             method_all_values <- method_all[genes, cell_type]
             method_filtered_values <- method_filtered[genes, cell_type]
-            bulk_all_values <- baseline_bulk_all[genes, cell_type]
-            bulk_filtered_values <- baseline_bulk_filtered[genes, cell_type]
-            regressed_all_values <- baseline_regressed_all[genes, cell_type]
-            regressed_filtered_values <- baseline_regressed_filtered[
-              genes,
-              cell_type
-            ]
           }
 
           dataset_rows[[length(dataset_rows) + 1L]] <- data.frame(
             method = method_name,
             cell_type = cell_type,
             group = group_name,
-            n_genes = n_genes,
+            n_genes_evaluable = n_genes_evaluable,
+            n_genes_used_for_avg_cor_all_samples = sum(is.finite(method_all_values)),
+            n_genes_used_for_avg_cor_filtered_samples = sum(is.finite(method_filtered_values)),
             n_eval_samples_all = length(all_eval_samples),
             n_eval_samples_filtered = length(filtered_eval_samples),
             avg_cor_all_samples = mean_correlation(method_all_values),
-            avg_cor_all_samples_with_NA_penalty =
-              mean_correlation_with_penalty(method_all_values),
             avg_cor_filtered_samples =
               mean_correlation(method_filtered_values),
-            avg_cor_filtered_samples_with_NA_penalty =
-              mean_correlation_with_penalty(method_filtered_values),
-            avg_cor_bulk_all_samples =
-              mean_correlation(bulk_all_values),
-            avg_cor_bulk_filtered_samples =
-              mean_correlation(bulk_filtered_values),
-            avg_cor_bulk_truthFrac_regressed_all_samples =
-              mean_correlation(regressed_all_values),
-            avg_cor_bulk_truthFrac_regressed_filtered_samples =
-              mean_correlation(regressed_filtered_values),
             config = config_id,
             stringsAsFactors = FALSE
           )
@@ -676,8 +520,13 @@ for (dataset_name in datasets) {
   )
 }
 
+
+## export ----
+
 output_path <- file.path(
-  script_dir,
+  repo_root,
+  "benchmark_summary",
+  "sample_filter_effect_summary",
   "all_vs_highFrac_samples_summary_list.RDS"
 )
 saveRDS(summary_list, output_path)

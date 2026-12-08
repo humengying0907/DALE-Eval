@@ -2,54 +2,35 @@
 
 # Add default noisy bulk inputs to Benchmarking_obj/<dataset>/bulk_input/.
 #
-# Two explicit modes are supported:
-#   copy_noise_sweep_results=true:
-#     Copy the four default noisy bulk inputs, plus matching deconv_res and
-#     deconv_performance artifacts when present, from scripts/noise_sweep_test/.
-#     Missing noisy bulk inputs stop the script.
-#   copy_noise_sweep_results=false:
-#     Regenerate all four default noisy bulk inputs from clean wcpm/sumcount,
-#     overwriting existing noisy inputs and writing bulk_input/noise_qc/noisy_bulk_qc.pdf.
+# Generate all four default noisy bulk inputs from clean wcpm/sumcount, and write bulk_input/noise_qc/noisy_bulk_qc.pdf.
 
 args0 <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args0, value = TRUE)
 script_path <- if (length(file_arg) > 0) {
   normalizePath(sub("^--file=", "", file_arg[[1]]), mustWork = TRUE)
 } else {
-  normalizePath("scripts/step4_add_bulk_noise.R", mustWork = FALSE)
+  normalizePath("scripts/step4_run_add_bulk_noise.R", mustWork = FALSE)
 }
 script_dir <- dirname(script_path)
 repo_root_guess <- normalizePath(file.path(script_dir, ".."), mustWork = TRUE)
 
+source(file.path(repo_root_guess, "DALE_Eval", "modules", "repository_helpers.R"))
 source(file.path(repo_root_guess, "DALE_Eval", "modules", "config_helpers.R"))
 repo_root <- find_repo_root(repo_root_guess)
-source(file.path(repo_root, "DALE_Eval", "modules", "pseudobulk.R"))
-
-parse_bool <- function(x, label) {
-  x <- tolower(trimws(x))
-  if (!x %in% c("true", "false")) {
-    stop(label, " must be true or false")
-  }
-  identical(x, "true")
-}
+source_repository_module("pseudobulk.R", repo_root = repo_root)
 
 parse_cli_args <- function(args) {
-  out <- list(dataset = NULL, seed = 123L, copy_noise_sweep_results = FALSE)
+  out <- list(dataset = NULL, seed = 123L)
   i <- 1L
   while (i <= length(args)) {
     key <- args[[i]]
     if (key %in% c("--help", "-h")) {
       cat(
         "Usage:\n",
-        "  Rscript scripts/step4_add_bulk_noise.R [--dataset DATASET] [--seed 123] [--copy_noise_sweep_results false]\n\n",
+        "  Rscript scripts/step4_run_add_bulk_noise.R [--dataset DATASET] [--seed 123]\n\n",
         "Behavior:\n",
-        "  copy_noise_sweep_results=true:\n",
-        "    Copy the four default noisy bulk inputs from scripts/noise_sweep_test/<dataset>/noise_inputs/.\n",
-        "    Also copy matching deconv_res and deconv_performance artifacts when present.\n",
-        "    Missing expected noisy bulk inputs stop the script.\n",
-        "  copy_noise_sweep_results=false:\n",
-        "    Regenerate all four noisy bulk inputs from clean wcpm/sumcount, overwriting existing noisy inputs.\n",
-        "    Write bulk_input/noise_qc/noisy_bulk_qc.pdf.\n\n",
+        "  Generate all four noisy bulk inputs from clean wcpm/sumcount, overwriting existing noisy inputs.\n",
+        "  Write bulk_input/noise_qc/noisy_bulk_qc.pdf.\n\n",
         "If --dataset is omitted, all Benchmarking_obj datasets are considered.\n",
         sep = ""
       )
@@ -68,8 +49,6 @@ parse_cli_args <- function(args) {
     } else if (key == "seed") {
       out$seed <- as.integer(value)
       if (is.na(out$seed)) stop("--seed must be an integer")
-    } else if (key == "copy_noise_sweep_results") {
-      out$copy_noise_sweep_results <- parse_bool(value, "--copy_noise_sweep_results")
     } else {
       stop("Unsupported argument: --", key)
     }
@@ -79,9 +58,7 @@ parse_cli_args <- function(args) {
 }
 
 read_matrix <- function(path) {
-  x <- read.delim(path, sep = "\t", check.names = FALSE, row.names = 1)
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
+  x <- read_numeric_matrix(path)
   x[is.na(x)] <- 0
   x
 }
@@ -104,42 +81,6 @@ write_matrix <- function(x, path, digits = 2) {
   invisible(TRUE)
 }
 
-copy_file_verbose <- function(from, to) {
-  if (!file.exists(from)) {
-    stop("Missing source file: ", from)
-  }
-  if (file.exists(to)) {
-    warning("overwriting existing target file: ", to, immediate. = TRUE)
-  }
-  dir.create(dirname(to), recursive = TRUE, showWarnings = FALSE)
-  ok <- file.copy(from, to, overwrite = TRUE, copy.date = TRUE)
-  if (!ok) stop("Failed to copy file from ", from, " to ", to)
-  message("  copied: ", from, " -> ", to)
-  invisible(TRUE)
-}
-
-copy_dir_verbose <- function(from, to) {
-  if (!dir.exists(from)) {
-    message("  missing source directory; skipped: ", from)
-    return(invisible(FALSE))
-  }
-  if (dir.exists(to)) {
-    warning("overwriting existing target directory: ", to, immediate. = TRUE)
-    unlink(to, recursive = TRUE, force = TRUE)
-  }
-  dir.create(dirname(to), recursive = TRUE, showWarnings = FALSE)
-  ok <- file.copy(from, dirname(to), recursive = TRUE, overwrite = TRUE, copy.date = TRUE)
-  if (!ok) stop("Failed to copy directory from ", from, " to ", to)
-  copied_path <- file.path(dirname(to), basename(from))
-  if (!identical(normalizePath(copied_path, mustWork = FALSE), normalizePath(to, mustWork = FALSE))) {
-    if (dir.exists(to)) unlink(to, recursive = TRUE, force = TRUE)
-    ok <- file.rename(copied_path, to)
-    if (!ok) stop("Failed to rename copied directory from ", copied_path, " to ", to)
-  }
-  message("  copied: ", from, " -> ", to)
-  invisible(TRUE)
-}
-
 select_dataset_dirs <- function(repo_root, dataset = NULL) {
   benchmarking_dir <- file.path(repo_root, "Benchmarking_obj")
   if (!dir.exists(benchmarking_dir)) {
@@ -155,45 +96,6 @@ select_dataset_dirs <- function(repo_root, dataset = NULL) {
   }
 
   list.dirs(benchmarking_dir, recursive = FALSE, full.names = TRUE)
-}
-
-noise_sweep_dataset_dir <- function(repo_root, dataset) {
-  file.path(repo_root, "scripts", "noise_sweep_test", dataset)
-}
-
-read_noise_sweep_configs <- function(repo_root, dataset) {
-  noise_dir <- noise_sweep_dataset_dir(repo_root, dataset)
-  shared_config <- file.path(repo_root, "scripts", "noise_sweep_test", "configs.tsv")
-  dataset_config <- file.path(noise_dir, "configs.tsv")
-  config_path <- if (file.exists(shared_config)) shared_config else dataset_config
-  if (!file.exists(config_path)) {
-    return(NULL)
-  }
-  read.delim(config_path, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-}
-
-local_config_slug <- function(config_row) {
-  paste0(
-    config_row$config_id,
-    "_bulk-", config_row$bulk_input,
-    "__frac-", config_row$frac_input,
-    "__ref-", config_row$refType
-  )
-}
-
-find_noise_sweep_config <- function(repo_root, dataset, config_id) {
-  configs <- read_noise_sweep_configs(repo_root, dataset)
-  if (is.null(configs)) {
-    return(NULL)
-  }
-  row <- configs[configs$config_id == config_id, , drop = FALSE]
-  if (nrow(row) == 0) {
-    return(NULL)
-  }
-  if (nrow(row) != 1) {
-    stop("Expected one noise_sweep_test config for ", config_id, "; found ", nrow(row))
-  }
-  row
 }
 
 # Default noise settings from the settled centered/mu-shift benchmark design.
@@ -213,16 +115,9 @@ noise_map <- data.frame(
     "sumcount_centered_noise",
     "sumcount_mushift_noise"
   ),
-  source_config_id = c(
-    "wcpm_centered_noise_sigma015",
-    "wcpm_mushift_frac040_meanm020_sd040_sigma015",
-    "sumcount_centered_noise_sigma015",
-    "sumcount_mushift_frac040_meanm020_sd040_sigma015"
-  ),
   target_config_id = c("config03", "config04", "config05", "config06"),
   input_family = c("wcpm", "wcpm", "sumcount", "sumcount"),
   expected_bulk_scale = c("cpm", "cpm", "counts", "counts"),
-  truth_type = c("meancpm", "meancpm", "sumcount_cpm", "sumcount_cpm"),
   stringsAsFactors = FALSE
 )
 
@@ -254,8 +149,8 @@ build_default_noise_outputs <- function(dataset_dir, seed) {
   wcpm_file <- file.path(bulk_input_dir, "wcpm.txt")
   sumcount_file <- file.path(bulk_input_dir, "sumcount.txt")
 
-  if (!file.exists(wcpm_file)) stop("Missing clean wcpm input for fallback generation: ", wcpm_file)
-  if (!file.exists(sumcount_file)) stop("Missing clean sumcount input for fallback generation: ", sumcount_file)
+  if (!file.exists(wcpm_file)) stop("Missing clean wcpm input: ", wcpm_file)
+  if (!file.exists(sumcount_file)) stop("Missing clean sumcount input: ", sumcount_file)
 
   set.seed(seed)
 
@@ -399,68 +294,6 @@ write_default_noise_qc <- function(dataset_dir) {
   invisible(TRUE)
 }
 
-copy_noise_sweep_artifacts <- function(repo_root, dataset_dir) {
-  dataset <- basename(dataset_dir)
-  noise_dir <- noise_sweep_dataset_dir(repo_root, dataset)
-  bulk_input_dir <- file.path(dataset_dir, "bulk_input")
-
-  message("Copying default noisy bulk inputs and matching noise-sweep artifacts")
-  message("  dataset: ", dataset)
-  message("  source: ", noise_dir)
-
-  source_paths <- file.path(
-    noise_dir,
-    "noise_inputs",
-    paste0(noise_map$source_config_id, ".txt")
-  )
-  missing_sources <- source_paths[!file.exists(source_paths)]
-  if (length(missing_sources) > 0) {
-    stop(
-      "copy_noise_sweep_results=true but expected noisy bulk inputs are missing:\n  ",
-      paste(missing_sources, collapse = "\n  "),
-      "\nRun with --copy_noise_sweep_results false to regenerate from clean bulk instead."
-    )
-  }
-
-  for (i in seq_len(nrow(noise_map))) {
-    row <- noise_map[i, , drop = FALSE]
-    source_path <- file.path(noise_dir, "noise_inputs", paste0(row$source_config_id, ".txt"))
-    target_path <- file.path(bulk_input_dir, paste0(row$target_name, ".txt"))
-    copy_file_verbose(source_path, target_path)
-  }
-
-  for (i in seq_len(nrow(noise_map))) {
-    row <- noise_map[i, , drop = FALSE]
-    local_config <- find_noise_sweep_config(repo_root, dataset, row$source_config_id)
-    if (is.null(local_config)) {
-      message("  missing noise_sweep config; skipped artifacts for: ", row$source_config_id)
-      next
-    }
-
-    source_slug <- local_config_slug(local_config)
-    target_config <- read_deconv_config(row$target_config_id, repo_root = repo_root)
-    target_slug <- config_slug(target_config)
-
-    source_res_dir <- file.path(noise_dir, "deconv_res", source_slug)
-    target_res_dir <- file.path(dataset_dir, "deconv_res", target_slug)
-    copy_dir_verbose(source_res_dir, target_res_dir)
-
-    source_perf_dir <- file.path(
-      noise_dir,
-      "deconv_performance",
-      paste0(source_slug, "__truth-", row$truth_type)
-    )
-    target_perf_dir <- file.path(
-      dataset_dir,
-      "deconv_performance",
-      paste0(target_slug, "__truth-", row$truth_type)
-    )
-    copy_dir_verbose(source_perf_dir, target_perf_dir)
-  }
-
-  invisible(TRUE)
-}
-
 regenerate_noise_inputs <- function(dataset_dir, seed) {
   dataset <- basename(dataset_dir)
   bulk_input_dir <- file.path(dataset_dir, "bulk_input")
@@ -485,11 +318,7 @@ validate_target_configs(repo_root)
 dataset_dirs <- select_dataset_dirs(repo_root, dataset = args$dataset)
 
 for (dataset_dir in dataset_dirs) {
-  if (isTRUE(args$copy_noise_sweep_results)) {
-    copy_noise_sweep_artifacts(repo_root, dataset_dir)
-  } else {
-    regenerate_noise_inputs(dataset_dir, seed = args$seed)
-  }
+  regenerate_noise_inputs(dataset_dir, seed = args$seed)
 }
 
 message("Done")

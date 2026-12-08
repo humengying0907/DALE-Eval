@@ -189,6 +189,30 @@ def extra_arg(extra: dict[str, Any], key: str, default: Any = None) -> Any:
     return extra[key] if key in extra else default
 
 
+def resolve_module_path(
+    repo_root: Path,
+    value: Any,
+    method: str,
+    required_files: tuple[str, ...],
+) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(
+            f"{method} requires a non-empty module_path in --extra_args or method_default_extra_configs.txt"
+        )
+    module_path = Path(value).expanduser()
+    if not module_path.is_absolute():
+        module_path = repo_root / module_path
+    module_path = module_path.resolve()
+    if not module_path.is_dir():
+        raise FileNotFoundError(f"{method} module directory not found: {module_path}")
+    missing = [name for name in required_files if not (module_path / name).is_file()]
+    if missing:
+        raise FileNotFoundError(
+            f"{method} module directory {module_path} is missing required files: {', '.join(missing)}"
+        )
+    return module_path
+
+
 def read_test_samples(paths: DeconvPaths) -> list[str]:
     sample_split_path = paths.obj_dir / "self_reference" / "sample_split.txt"
     if not sample_split_path.exists():

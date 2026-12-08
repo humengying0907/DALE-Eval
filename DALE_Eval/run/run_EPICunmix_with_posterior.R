@@ -8,6 +8,7 @@ suppressPackageStartupMessages({
 args0 <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args0, value = TRUE)
 run_dir <- if (length(file_arg) > 0) dirname(normalizePath(sub("^--file=", "", file_arg[[1]]))) else getwd()
+source(file.path(dirname(run_dir), "modules", "repository_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "config_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "runner_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "marker_helpers.R"))
@@ -114,7 +115,7 @@ merge_chunk_outputs <- function(chunk_output_dirs, final_temp_dir) {
   for (cell_file in cell_files) {
     mats <- lapply(chunk_output_dirs, function(method_dir) {
       path <- file.path(method_dir, cell_file)
-      read.delim(path, sep = "\t", check.names = FALSE, row.names = 1)
+      read_repository_table(path, row.names = 1)
     })
 
     col_ref <- colnames(mats[[1]])
@@ -197,10 +198,10 @@ message_log_path <- method_message_log_path(paths, "EPICunmix")
 cleanup_message_log <- start_message_log(message_log_path)
 on.exit(cleanup_message_log(), add = TRUE)
 
-bulk_expr <- read_bulk(paths)
+bulk_expr <- read_numeric_matrix(paths$bulk_path)
 bulk_prep <- prepare_bulk_for_deconv(bulk_expr, paths, method = "EPICunmix_with_posterior")
 bulk_expr <- bulk_prep$bulk_expr
-frac <- read_frac_for_method(paths, repo_root = repo_root)
+frac <- read_numeric_matrix(resolve_frac_input_path(paths, repo_root = repo_root))
 sample_restriction <- restrict_to_test_samples(
   bulk_expr,
   paths,
@@ -293,31 +294,31 @@ status <- data.frame(
 )
 write_chunk_status(status, chunk_root)
 
-message("Running EPICunmix with bMIND posterior")
-message("  dataset: ", dataset)
-message("  config_id: ", config_id)
-message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
-message("  bulk_scale: ", bulk_scale)
-message("  bulk_normalization: ", bulk_normalization)
-message("  bulk_preparation: ", bulk_prep$action)
-message("  refType: ", refType)
-message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
-message("  use_test_samples: ", use_test_samples)
-message("  n_core: ", n_core)
-message("  use_limma_top_genes: ", use_limma_top_genes)
+runner_message("Running EPICunmix with bMIND posterior")
+runner_message("  dataset: ", dataset)
+runner_message("  config_id: ", config_id)
+runner_message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
+runner_message("  bulk_scale: ", bulk_scale)
+runner_message("  bulk_normalization: ", bulk_normalization)
+runner_message("  bulk_preparation: ", bulk_prep$action)
+runner_message("  refType: ", refType)
+runner_message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
+runner_message("  use_test_samples: ", use_test_samples)
+runner_message("  n_core: ", n_core)
+runner_message("  use_limma_top_genes: ", use_limma_top_genes)
 if (use_limma_top_genes) {
-  message("  top_n: ", top_n)
-  message("  limma_top_gene_union: ", limma_gene_count, " genes")
+  runner_message("  top_n: ", top_n)
+  runner_message("  limma_top_gene_union: ", limma_gene_count, " genes")
 }
-message("  chunk_size: ", chunk_size)
-message("  n_chunks: ", length(gene_chunks))
-message("  posterior_dim: ", length(posterior_genes), " genes x ", length(posterior_cell_types), " cell types")
-message("  posterior: ", posterior_path)
-message("  chunk_root: ", chunk_root)
-message("  note: ", log_bulk$note)
+runner_message("  chunk_size: ", chunk_size)
+runner_message("  n_chunks: ", length(gene_chunks))
+runner_message("  posterior_dim: ", length(posterior_genes), " genes x ", length(posterior_cell_types), " cell types")
+runner_message("  posterior: ", posterior_path)
+runner_message("  chunk_root: ", chunk_root)
+runner_message("  note: ", log_bulk$note)
 
-message("Starting deconvolution")
-message("  deconv_input: ", deconv_input_dim)
+runner_message("Starting deconvolution")
+runner_message("  deconv_input: ", deconv_input_dim)
 
 with_runtime_log(paths, "EPICunmix", n_core = n_core, deconv_input = deconv_input_dim, expr = {
   successful_output_dirs <- character(0)
@@ -331,7 +332,7 @@ with_runtime_log(paths, "EPICunmix", n_core = n_core, deconv_input = deconv_inpu
     status$start_time[[i]] <- format_runtime_timestamp(chunk_start)
     write_chunk_status(status, chunk_root)
 
-    message("  chunk ", i, "/", length(gene_chunks), ": ", chunk_name, " (", length(chunk_genes), " genes)")
+    runner_message("  chunk ", i, "/", length(gene_chunks), ": ", chunk_name, " (", length(chunk_genes), " genes)")
     chunk_ok <- tryCatch(
       {
         bulk_chunk <- bulk_expr_logged[chunk_genes, , drop = FALSE]
@@ -354,7 +355,7 @@ with_runtime_log(paths, "EPICunmix", n_core = n_core, deconv_input = deconv_inpu
 
         Z_export <- Z
         if (map_cell_types) {
-          Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root)
+          Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root, message_fn = runner_message)
         }
         write_ctse_array(Z_export, outputs_dir, chunk_name)
 
@@ -375,7 +376,7 @@ with_runtime_log(paths, "EPICunmix", n_core = n_core, deconv_input = deconv_inpu
       successful_output_dirs <- c(successful_output_dirs, chunk_output_dir)
     } else {
       status$status[[i]] <- "failed"
-      message("  FAILED ", chunk_name, ": ", status$message[[i]])
+      runner_message("  FAILED ", chunk_name, ": ", status$message[[i]])
     }
     write_chunk_status(status, chunk_root)
     gc()
@@ -389,19 +390,19 @@ with_runtime_log(paths, "EPICunmix", n_core = n_core, deconv_input = deconv_inpu
     )
   }
 
-  message("Merging ", length(successful_output_dirs), " EPICunmix chunk(s)")
+  runner_message("Merging ", length(successful_output_dirs), " EPICunmix chunk(s)")
   merge_chunk_outputs(successful_output_dirs, final_temp_dir)
   message_existing_method_output(paths, "EPICunmix")
   replace_final_method_dir(final_temp_dir, final_method_dir, backup_dir)
 })
 
-message("Output saved")
-message("  EPICunmix ctse: ", file.path(final_method_dir, "<cell_type>.txt.gz"))
+runner_message("Output saved")
+runner_message("  EPICunmix ctse: ", file.path(final_method_dir, "<cell_type>.txt.gz"))
 if (map_cell_types && refType == "indep") {
-  message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
+  runner_message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
 } else {
-  message("  ctse naming note: exported cell types use reference cell type names")
+  runner_message("  ctse naming note: exported cell types use reference cell type names")
 }
-message("  cleaned_chunk_root: ", chunk_root)
+runner_message("  cleaned_chunk_root: ", chunk_root)
 unlink(chunk_root, recursive = TRUE, force = TRUE)
-message("done")
+runner_message("done")

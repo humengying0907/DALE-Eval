@@ -7,6 +7,7 @@ suppressPackageStartupMessages({
 args0 <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args0, value = TRUE)
 run_dir <- if (length(file_arg) > 0) dirname(normalizePath(sub("^--file=", "", file_arg[[1]]))) else getwd()
+source(file.path(dirname(run_dir), "modules", "repository_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "config_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "runner_helpers.R"))
 source(file.path(dirname(run_dir), "modules", "marker_helpers.R"))
@@ -93,10 +94,10 @@ message_log_path <- method_message_log_path(paths, "bMIND")
 cleanup_bmind_log <- start_message_log(message_log_path)
 on.exit(cleanup_bmind_log(), add = TRUE)
 
-bulk_expr <- read_bulk(paths)
+bulk_expr <- read_numeric_matrix(paths$bulk_path)
 bulk_prep <- prepare_bulk_for_deconv(bulk_expr, paths, method = "bMIND")
 bulk_expr <- bulk_prep$bulk_expr
-frac <- read_frac_for_method(paths, repo_root = repo_root)
+frac <- read_numeric_matrix(resolve_frac_input_path(paths, repo_root = repo_root))
 sample_restriction <- restrict_to_test_samples(
   bulk_expr,
   paths,
@@ -150,34 +151,34 @@ if (!identical(colnames(profile), colnames(frac))) {
   stop("bMIND profile and fraction cell types are not aligned after subsetting")
 }
 
-message(if (run_epicunmix) "Running bMIND and EPICunmix" else "Running bMIND")
-message("  dataset: ", dataset)
-message("  config_id: ", config_id)
-message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
-message("  bulk_scale: ", bulk_scale)
-message("  bulk_normalization: ", bulk_normalization)
-message("  bulk_preparation: ", bulk_prep$action)
-message("  refType: ", refType)
-message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
-message("  use_test_samples: ", use_test_samples)
-message("  n_core: ", n_core)
-message("  export_posterior: ", export_posterior)
-message("  run_epicunmix: ", run_epicunmix)
+runner_message(if (run_epicunmix) "Running bMIND and EPICunmix" else "Running bMIND")
+runner_message("  dataset: ", dataset)
+runner_message("  config_id: ", config_id)
+runner_message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
+runner_message("  bulk_scale: ", bulk_scale)
+runner_message("  bulk_normalization: ", bulk_normalization)
+runner_message("  bulk_preparation: ", bulk_prep$action)
+runner_message("  refType: ", refType)
+runner_message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
+runner_message("  use_test_samples: ", use_test_samples)
+runner_message("  n_core: ", n_core)
+runner_message("  export_posterior: ", export_posterior)
+runner_message("  run_epicunmix: ", run_epicunmix)
 if (!run_epicunmix && !export_posterior) {
   warning(
     "run_epicunmix=false and export_posterior=false: this run will write bMIND CTSE only. ",
     "No bMIND_posterior.RDS will be available for run_EPICunmix_with_posterior.R."
   )
 }
-message("  use_limma_top_genes: ", use_limma_top_genes)
+runner_message("  use_limma_top_genes: ", use_limma_top_genes)
 if (use_limma_top_genes) {
-  message("  top_n: ", top_n)
+  runner_message("  top_n: ", top_n)
 }
-message("  profile_dim: ", nrow(profile), " genes x ", ncol(profile), " cell types")
-message("  note: ", log_bulk$note)
+runner_message("  profile_dim: ", nrow(profile), " genes x ", ncol(profile), " cell types")
+runner_message("  note: ", log_bulk$note)
 
-message("Starting deconvolution")
-message("  deconv_input: ", deconv_input_dim)
+runner_message("Starting deconvolution")
+runner_message("  deconv_input: ", deconv_input_dim)
 
 
 bmind_runtime <- with_runtime_log(paths, "bMIND", n_core = n_core, deconv_input = deconv_input_dim, expr = {
@@ -194,7 +195,7 @@ bmind_runtime <- with_runtime_log(paths, "bMIND", n_core = n_core, deconv_input 
 
   Z_export <- Z
   if (map_cell_types) {
-    Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root)
+    Z_export <- apply_indep_ref_cell_type_mapping(Z_export, paths, repo_root = repo_root, message_fn = runner_message)
   }
   message_existing_method_output(paths, "bMIND")
   write_ctse_array(Z_export, paths$output_dir, "bMIND")
@@ -223,17 +224,17 @@ if (run_epicunmix) {
   message_log_path <- method_message_log_path(paths, "EPICunmix")
   cleanup_epicunmix_log <- start_message_log(message_log_path)
   on.exit(cleanup_epicunmix_log(), add = TRUE)
-  message("Running EPICunmix after bMIND")
-  message("  dataset: ", dataset)
-  message("  config_id: ", config_id)
-  message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
-message("  bulk_scale: ", bulk_scale)
-message("  bulk_normalization: ", bulk_normalization)
-message("  bulk_preparation: ", bulk_prep$action)
-  message("  refType: ", refType)
-  message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
-  message("  n_core: ", n_core)
-  message("  deconv_input: ", deconv_input_dim)
+  runner_message("Running EPICunmix after bMIND")
+  runner_message("  dataset: ", dataset)
+  runner_message("  config_id: ", config_id)
+  runner_message("  bulk_input: ", bulk_input, " (", bulk_input_dim, ")")
+runner_message("  bulk_scale: ", bulk_scale)
+runner_message("  bulk_normalization: ", bulk_normalization)
+runner_message("  bulk_preparation: ", bulk_prep$action)
+  runner_message("  refType: ", refType)
+  runner_message("  frac_input: ", frac_input, " (", nrow(frac), " samples x ", ncol(frac), " cell types)")
+  runner_message("  n_core: ", n_core)
+  runner_message("  deconv_input: ", deconv_input_dim)
 
   with_runtime_log(paths, "EPICunmix", n_core = n_core, deconv_input = deconv_input_dim, expr = {
     epic_unmix <- EPICunmix::run_epic_unmix(
@@ -249,26 +250,26 @@ message("  bulk_preparation: ", bulk_prep$action)
 
     Z2_export <- Z2
     if (map_cell_types) {
-      Z2_export <- apply_indep_ref_cell_type_mapping(Z2_export, paths, repo_root = repo_root)
+      Z2_export <- apply_indep_ref_cell_type_mapping(Z2_export, paths, repo_root = repo_root, message_fn = runner_message)
     }
     message_existing_method_output(paths, "EPICunmix")
     write_ctse_array(Z2_export, paths$output_dir, "EPICunmix")
   })
 }
 
-message("Output saved")
-message("  bMIND ctse: ", file.path(paths$output_dir, "bMIND", "<cell_type>.txt.gz"))
+runner_message("Output saved")
+runner_message("  bMIND ctse: ", file.path(paths$output_dir, "bMIND", "<cell_type>.txt.gz"))
 if (run_epicunmix) {
-  message("  EPICunmix ctse: ", file.path(paths$output_dir, "EPICunmix", "<cell_type>.txt.gz"))
+  runner_message("  EPICunmix ctse: ", file.path(paths$output_dir, "EPICunmix", "<cell_type>.txt.gz"))
 }
 if (export_posterior) {
-  message("  bMIND posterior: ", file.path(paths$output_dir, "bMIND", "bMIND_posterior.RDS"))
+  runner_message("  bMIND posterior: ", file.path(paths$output_dir, "bMIND", "bMIND_posterior.RDS"))
 } else if (!run_epicunmix) {
-  message("  bMIND posterior: not saved; run_EPICunmix_with_posterior.R cannot use this run")
+  runner_message("  bMIND posterior: not saved; run_EPICunmix_with_posterior.R cannot use this run")
 }
 if (map_cell_types && refType == "indep") {
-  message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
+  runner_message("  ctse naming note: mapped cell types use benchmark names; unmapped reference cell types keep reference names")
 } else {
-  message("  ctse naming note: exported cell types use reference cell type names")
+  runner_message("  ctse naming note: exported cell types use reference cell type names")
 }
-message("done")
+runner_message("done")

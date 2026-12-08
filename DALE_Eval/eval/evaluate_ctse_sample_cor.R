@@ -8,26 +8,11 @@ script_path <- if (length(file_arg) > 0) {
   normalizePath("DALE_Eval/eval/evaluate_ctse_sample_cor.R", mustWork = FALSE)
 }
 
-find_repo_root_local <- function(start) {
-  cur <- normalizePath(start, mustWork = TRUE)
-  repeat {
-    if (
-      file.exists(file.path(cur, "DALE_Eval", "configs", "deconv_configs.txt")) &&
-        dir.exists(file.path(cur, "DALE_Eval"))
-    ) {
-      return(cur)
-    }
-    parent <- dirname(cur)
-    if (identical(parent, cur)) {
-      stop("Could not find repo root from: ", start)
-    }
-    cur <- parent
-  }
-}
-repo_root <- find_repo_root_local(dirname(script_path))
+source(file.path(dirname(script_path), "..", "modules", "repository_helpers.R"))
+repo_root <- find_repo_root(dirname(script_path))
 
-source(file.path(repo_root, "DALE_Eval", "modules", "config_helpers.R"))
-source(file.path(repo_root, "DALE_Eval", "modules", "evalu.R"))
+source_repository_module("config_helpers.R", repo_root = repo_root)
+source_repository_module("evalu.R", repo_root = repo_root)
 
 usage <- function() {
   cat(
@@ -180,14 +165,8 @@ evaluate_method_sample_cor <- function(truth_files,
   metadata <- NULL
 
   for (cell_type in cell_types) {
-    truth <- read_ctse_matrix(
-      truth_files[[cell_type]],
-      paste0("truth ", cell_type)
-    )
-    estimate <- read_ctse_matrix(
-      method_files[[cell_type]],
-      paste0("estimate ", cell_type)
-    )
+    truth <- read_numeric_matrix(truth_files[[cell_type]])
+    estimate <- read_numeric_matrix(method_files[[cell_type]])
     truth <- apply_ctse_transform(truth, truth_transform)
     estimate <- apply_ctse_transform(estimate, estimate_transform)
 

@@ -1,51 +1,20 @@
-# Build config-specific high-fraction sample masks for CTSE correlation tests.
-#
-# Notebook-style workflow:
-#   1. Edit dataset_include or thresholds below if needed.
-#   2. Source or run this script from repo root or benchmark_summary/preparation/.
-#   3. Inspect the masks under each dataset's evaluation_metadata/sample_mask/.
-#
-# Two masks are built when their source files are available:
-#
-#   config01:
-#     test sample AND config01 InstaPrismfrac > 0.1
-#
-#   config02:
-#     test sample AND config02 InstaPrismfrac > 0.1
-#
-# Output files:
-#   Benchmarking_obj/<dataset>/evaluation_metadata/sample_mask/
-#     InstaPrismfrac_config01_gt0.1.txt
-#     InstaPrismfrac_config02_gt0.1.txt
-#
-# Each output is a sample-by-target-cell-type 0/1 matrix containing test samples
-# present in the config-specific InstaPrism fraction matrix. A value of 1 means
-# that the mapped InstaPrism fraction is strictly greater than 0.1. The later
-# evaluator will apply its normal truth-fraction filter separately.
-#
-# InstaPrism independent-reference cell types are mapped to dataset target cell
-# types using Indep_scReference/cell_type_mapping.txt. Unmapped cell types are
-# excluded.
-#
-# A mask column is retained even when fewer than min_n_sample samples pass.
-# The later evaluator should use min_n_sample=10 and return NA correlations
-# for that cell type when the retained sample count is below this threshold.
+
+# Build config-specific high-fraction sample masks for correlation evaluation
+
+# Record which test samples have an InstaPrism-inferred fraction >0.1 for each cell type
+# Save each mask as Benchmarking_obj/<dataset>/evaluation_metadata/sample_mask/InstaPrismfrac_<config_id>_gt0.1.txt
+# The resulting mask is supplied to DALE_Eval/eval/evaluate_ctse_performance.R via --sample_mask to calculate Spearman correlations using only high-fraction samples
 
 ## ---------------------------------------------------------------------------
 ## Settings
 ## ---------------------------------------------------------------------------
 
-repo_root_candidates <- unique(normalizePath(
-  c(".", "..", "../.."),
-  mustWork = FALSE
-))
-repo_root_matches <- repo_root_candidates[
-  file.exists(file.path(repo_root_candidates, "Benchmarking_obj"))
-]
-if (length(repo_root_matches) == 0L) {
-  stop("Run from repo root or benchmark_summary/preparation/")
-}
-repo_root <- normalizePath(repo_root_matches[[1]])
+repository_helper = file.path(
+  c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
+)
+source(repository_helper[file.exists(repository_helper)][1L])
+repo_root = find_repo_root()
+rm(repository_helper)
 
 dataset_include <- NULL
 instaprism_min_frac <- 0.1
@@ -57,33 +26,14 @@ config_ids <- c("config01", "config02")
 ## Setup
 ## ---------------------------------------------------------------------------
 
-source(file.path(repo_root, "DALE_Eval", "modules", "config_helpers.R"))
-
-read_numeric_matrix <- function(path) {
-  if (!file.exists(path)) {
-    stop("Missing matrix: ", path)
-  }
-
-  x <- read.delim(path, sep = "\t", check.names = FALSE, row.names = 1)
-  x <- as.matrix(x)
-  storage.mode(x) <- "numeric"
-  x
-}
+source_repository_module("config_helpers.R", repo_root = repo_root)
 
 read_test_samples <- function(path) {
   if (!file.exists(path)) {
     stop("Missing sample split: ", path)
   }
 
-  split <- read.delim(path, sep = "\t", check.names = FALSE)
-  required_cols <- c("group", "sampleIDs")
-  missing_cols <- setdiff(required_cols, colnames(split))
-  if (length(missing_cols) > 0L) {
-    stop(
-      "sample_split.txt missing columns: ",
-      paste(missing_cols, collapse = ", ")
-    )
-  }
+  split <- read_sample_split(path)
 
   samples <- split$sampleIDs[split$group == "test"]
   unique(samples[!is.na(samples) & samples != ""])
@@ -94,12 +44,7 @@ read_cell_type_mapping <- function(path) {
     stop("Missing cell-type mapping: ", path)
   }
 
-  mapping <- read.delim(
-    path,
-    sep = "\t",
-    check.names = FALSE,
-    stringsAsFactors = FALSE
-  )
+  mapping <- read_repository_table(path)
   required_cols <- c(
     "dataset",
     "indep_ref",
