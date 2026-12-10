@@ -289,9 +289,6 @@ def build_ct_pseudobulk_profiles(
 def compute_weighted_bulk_from_ct_profiles(meancpm_by_ct, cellfrac, log2_transform=False):
     """
     Compute weighted bulk CPM from CTSE meancpm and cell fractions.
-
-    The log2_transform option is retained for isolated wlogcpm experiments under
-    scripts/wlogcpm_test; active DALE_Eval runners do not use wlogcpm inputs.
     """
     if not meancpm_by_ct:
         raise ValueError("meancpm_by_ct is empty")

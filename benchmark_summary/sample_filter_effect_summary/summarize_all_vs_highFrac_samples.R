@@ -1,7 +1,8 @@
 
 # Summarize CTSE Spearman correlations when spearman cor is calculated using all samples vs filtered samples
 
-# highfrac cor was originally computed using DALE_Eval/eval/evaluate_ctse_performance.R, which use InstPrism frac to define xxx and calcuate spearman cor
+# highfrac cor was originally computed using DALE_Eval/eval/evaluate_ctse_performance.R
+# which evaluated gene cor across samples with inferred InstaPrism frac > 0.1 
 # Important note: sample filtering can alter truth-side evaluability, for example by leaving fewer than 10 eligible samples or making truth expression constant
 # Therefore, the top N summary includes only genes shared by both correlation tables that remain truth-evaluable after high-fraction filtering
 # Results can therefore differ from those in ctse_spearman_cor_summary/

@@ -64,7 +64,7 @@ export_figure = TRUE
 
 ## paths and inputs ----
 
-# Run from the repository root or visualization/FigureS4_frac_accuracy_scatter.
+# Run from the repository root or visualization/FigureS4_frac_accuracy
 repository_helper = file.path(
   c(".", "..", "../.."), "DALE_Eval", "modules", "repository_helpers.R"
 )

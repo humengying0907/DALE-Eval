@@ -417,7 +417,7 @@ observation_counts = plot_df %>%
 # scTAPE              8          14          22
 # bulk                8          14          22
 # bulk_regressed      8          14          22
-# CIBERSORTx lacks PBMC_1k1k and finite scores for LUAD Endothelial and Plasma_B.
+# CIBERSORTx lacks PBMC_1k1k and finite scores for LUAD DC and Plasma_B.
 
 
 ## plot ----
