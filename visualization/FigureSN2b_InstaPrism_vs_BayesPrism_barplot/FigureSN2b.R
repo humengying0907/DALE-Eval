@@ -1,7 +1,7 @@
 # Raw versus normalized InstaPrism performance across seven datasets 
 
 # each bar represents one dataset-cell_type mean cor for top 1000 indep ref derived marker genes
-# error bars show the 25th and 75th percentiles of the contributing gene correlations, rather than confidence intervals
+# error bars extend one sample SD of the contributing gene correlations above and below each mean
 
 library(dplyr)
 library(ggplot2)
@@ -72,16 +72,20 @@ source_data_path = file.path(source_data_dir, "figSN2_source_data.txt")
 
 ## load shared source data ----
 
-if (!file.exists(source_data_path)) {
+source_data = if (file.exists(source_data_path)) {
+  read_repository_table(source_data_path)
+} else {
+  NULL
+}
+
+if (!"sd_cor" %in% names(source_data)) {
   stop(
-    "Missing shared source data: ", source_data_path, "\n",
+    "Shared source data with an sd_cor column required: ", source_data_path, "\n",
     "Run visualization/FigureSN2a_InstaPrism_vs_BayesPrism_lineplot/FigureSN2a.R ",
     "with export_source_data = TRUE first.",
     call. = FALSE
   )
 }
-
-source_data = read_repository_table(source_data_path)
 
 
 ## panel-b plotting data ----
@@ -130,7 +134,7 @@ pd = position_dodge(width = bar_width)
 p = ggplot(plot_df, aes(x = cell_type_id, y = avg_cor, fill = method)) +
   geom_col(width = bar_width, position = pd, na.rm = TRUE) +
   geom_errorbar(
-    aes(ymin = q25, ymax = q75),
+    aes(ymin = avg_cor - sd_cor, ymax = avg_cor + sd_cor),
     width = errorbar_width,
     position = pd,
     na.rm = TRUE

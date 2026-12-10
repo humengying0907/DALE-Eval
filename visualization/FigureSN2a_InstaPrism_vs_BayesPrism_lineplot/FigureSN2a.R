@@ -2,6 +2,7 @@
 
 # top n genes are ranked by indep ref derived limma coefficients after restriction to bulk genes, then overlapped with each output and filtered for truth-side eligibility
 # all_genes uses each method or baseline's own truth-evaluable correlation-table genes
+# the shared source data contain the mean and sample SD of finite gene-level Spearman correlations for each dataset, cell type, method, and gene group
 
 library(dplyr)
 library(ggplot2)
@@ -97,11 +98,17 @@ source_data_path = file.path(source_data_dir, "figSN2_source_data.txt")
 
 ## load or calculate shared source data ----
 
-source_data_exists = file.exists(source_data_path)
-
-if (source_data_exists) {
-  source_data = read_repository_table(source_data_path)
+source_data = if (file.exists(source_data_path)) {
+  read_repository_table(source_data_path)
 } else {
+  NULL
+}
+
+# Rebuild older tables for panel b when source-data export is enabled.
+rebuild_source_data = is.null(source_data) ||
+  (export_source_data && !"sd_cor" %in% names(source_data))
+
+if (rebuild_source_data) {
   source_repository_module("config_helpers.R", repo_root = repo_root)
   source_repository_module("evalu.R", repo_root = repo_root)
   source_repository_module("performance_summary_helpers.R", repo_root = repo_root)
@@ -188,12 +195,6 @@ if (source_data_exists) {
           genes = genes[mask[genes, cell_type_raw] == 0]
           values = cor_values[genes]
           values = values[is.finite(values)]
-          quartiles = if (length(values) > 0L) {
-            quantile(values, probs = c(0.25, 0.75), names = FALSE)
-          } else {
-            c(NA_real_, NA_real_)
-          }
-
           source_rows[[length(source_rows) + 1L]] = data.frame(
             dataset = dataset_name,
             method = method_name,
@@ -202,8 +203,7 @@ if (source_data_exists) {
             ),
             group = group_name,
             avg_cor = if (length(values) > 0L) mean(values) else NA_real_,
-            q25 = quartiles[[1]],
-            q75 = quartiles[[2]],
+            sd_cor = stats::sd(values),
             stringsAsFactors = FALSE
           )
         }
@@ -335,15 +335,21 @@ if (export_figure) {
 
 ## export shared source data ----
 
-if (export_source_data && !source_data_exists) {
-  write.table(
-    source_data,
-    source_data_path,
-    sep = "\t",
-    quote = FALSE,
-    row.names = FALSE,
-    na = "NA"
-  )
+if (export_source_data && rebuild_source_data) {
+  temporary_source_data = tempfile(".figSN2_source_data-", tmpdir = source_data_dir)
+  tryCatch({
+    write.table(
+      source_data,
+      temporary_source_data,
+      sep = "\t",
+      quote = FALSE,
+      row.names = FALSE,
+      na = "NA"
+    )
+    if (!file.rename(temporary_source_data, source_data_path)) {
+      stop("Could not replace shared source data: ", source_data_path, call. = FALSE)
+    }
+  }, finally = unlink(temporary_source_data))
 }
 
 
