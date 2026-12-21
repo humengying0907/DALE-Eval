@@ -189,6 +189,9 @@ plot_df = plot_source %>%
     method,
     all_samples = avg_cor_all_samples,
     filtered_samples = avg_cor_filtered_samples,
+    n_genes_evaluable,
+    n_genes_used_for_avg_cor_all_samples,
+    n_genes_used_for_avg_cor_filtered_samples,
     source_type = if_else(
       method %in% baseline_include,
       "Bulk baseline",
@@ -386,8 +389,9 @@ source_data_dir = file.path(repo_root, "visualization", "Source_data")
 
 # Cell-type means used to calculate the dataset means and final endpoints
 # method retains bulk_InstaPrismFrac_regressed, displayed as bulk_regressed in the plot
+# Both sample sets use the same evaluable genes. Finite counts can differ after filtering.
 write.table(
-  plot_df,
+  relocate(plot_df, starts_with("n_genes_"), .after = last_col()),
   file.path(source_data_dir, "fig8c_source_data.txt"),
   sep = "\t",
   quote = FALSE,

@@ -78,7 +78,7 @@ show_outliers = FALSE
 figure_width = 20
 figure_height = 5
 
-# output_dir = "/Users/humengying0907/Desktop/Visualization/fig3c_data_generation_comparison"
+# output_dir = "/Users/humengying0907/Desktop/Visualization/fig3e_data_generation_comparison_boxplot"
 # dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 output_dir = "./"
 
@@ -324,7 +324,7 @@ p_out=gridExtra::grid.arrange(grobs = lapply(
 )
 
 ggsave(
-  file.path(output_dir, "fig3c.pdf"),
+  file.path(output_dir, "fig3e.pdf"),
   plot = p_out,
   width = figure_width,
   height = figure_height
@@ -337,7 +337,7 @@ source_data_dir = file.path(repo_root, "visualization", "Source_data")
 
 write.table(
   dataset_score,
-  file = file.path(source_data_dir, "fig3c_source_data.txt"),
+  file = file.path(source_data_dir, "fig3e_source_data.txt"),
   sep = "\t",
   quote = F,
   row.names = FALSE

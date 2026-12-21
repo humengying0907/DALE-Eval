@@ -139,7 +139,9 @@ method_long = summary_source %>%
     method,
     source_type = "CTSE method",
     config_id,
-    cor = .data[[metric_col]]
+    cor = .data[[metric_col]],
+    n_genes_evaluable,
+    n_genes_used_for_avg_cor
   )
 
 # The baseline compares bulk regressed on inferred fractions with bulk regressed on truth fractions
@@ -161,7 +163,9 @@ baseline_long = selected_summary %>%
     method = "bulk_regressed",
     source_type = "Bulk baseline",
     config_id,
-    cor = .data[[metric_col]]
+    cor = .data[[metric_col]],
+    n_genes_evaluable,
+    n_genes_used_for_avg_cor
   )
 
 rm(selected_summary)
@@ -178,7 +182,9 @@ inferred_df = plot_long %>%
     group,
     method,
     source_type,
-    inferred_cor = cor
+    inferred_cor = cor,
+    n_genes_evaluable_inferred_frac = n_genes_evaluable,
+    n_genes_used_for_avg_cor_inferred_frac = n_genes_used_for_avg_cor
   )
 
 truth_df = plot_long %>%
@@ -190,7 +196,9 @@ truth_df = plot_long %>%
     group,
     method,
     source_type,
-    truth_cor = cor
+    truth_cor = cor,
+    n_genes_evaluable_truth_frac = n_genes_evaluable,
+    n_genes_used_for_avg_cor_truth_frac = n_genes_used_for_avg_cor
   )
 
 # Pair the same dataset, cell type, gene group, and method across fraction inputs
@@ -285,6 +293,7 @@ if (average_cell_types_by_dataset) {
       .groups = "drop"
     )
 } else {
+  # Each fraction input has its own evaluable gene set and contributing count.
   plot_df = plot_source %>%
     transmute(
       dataset,
@@ -294,7 +303,11 @@ if (average_cell_types_by_dataset) {
       group,
       cell_type,
       inferred_cor,
-      truth_cor
+      truth_cor,
+      n_genes_evaluable_inferred_frac,
+      n_genes_used_for_avg_cor_inferred_frac,
+      n_genes_evaluable_truth_frac,
+      n_genes_used_for_avg_cor_truth_frac
     )
 }
 

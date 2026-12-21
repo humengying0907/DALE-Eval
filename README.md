@@ -438,8 +438,9 @@ visualization/
 ├── fig2c_cor_by_gene_specificity/
 ├── fig2d_cor_by_group_boxplot/
 ├── fig3b_data_generation_comparison_scatter/
-├── fig3c_data_generation_comparison/
-├── fig3d_data_generation_method_ranking_heatmap/
+├── fig3c_data_generation_frac_differ/
+├── fig3d_data_generation_differ_explain_quadrants/
+├── fig3e_data_generation_comparison_boxplot/
 ├── fig4a_ref_type_comparison_scatter/
 ├── fig4b_frac_input_comparison_scatter/
 ├── fig4c_frac_input_comparison_boxplot/
@@ -487,6 +488,7 @@ visualization/
     ├── fig3b_source_data.txt
     ├── fig3c_source_data.txt
     ├── fig3d_source_data.txt
+    ├── fig3e_source_data.txt
     ├── fig4a_source_data.txt
     ├── fig4b_source_data.txt
     ├── fig4c_source_data.txt
@@ -546,6 +548,7 @@ visualization/
     ├── figSN3c_heatmap_values.txt
     └── figSN3c_top_annotation_source_data.txt
 ```
+
 
 ### Other source data
 

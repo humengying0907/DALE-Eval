@@ -117,13 +117,16 @@ plot_source = selected_summary[
   selected_summary$method %in% method_include,
 ]
 
-method_df = plot_source[, c(
+summary_columns = c(
   "dataset",
   "cell_type",
   "method",
   "config_id",
-  metric_col
-)]
+  metric_col,
+  "n_genes_evaluable",
+  "n_genes_used_for_avg_cor"
+)
+method_df = plot_source[, summary_columns]
 colnames(method_df)[colnames(method_df) == metric_col] = "cor"
 method_df$source_type = "CTSE method"
 
@@ -133,7 +136,7 @@ baseline_df = method_df[0, ]
 if (length(baseline_include) > 0) {
   baseline_df = selected_summary[
     selected_summary$method %in% unname(baseline_include),
-    c("dataset", "cell_type", "method", "config_id", metric_col)
+    summary_columns
   ]
   baseline_df = merge(
     baseline_df,
@@ -153,22 +156,18 @@ rm(selected_summary)
 plot_long = rbind(method_df, baseline_df)
 plot_long = plot_long[is.finite(plot_long$cor), ]
 
-x_df = plot_long[
-  plot_long$config_id == config_x,
-  c("dataset", "cell_type", "method", "source_type", "cor")
-]
-y_df = plot_long[
-  plot_long$config_id == config_y,
-  c("dataset", "cell_type", "method", "source_type", "cor")
-]
+pair_columns = setdiff(names(plot_long), "config_id")
+x_df = plot_long[plot_long$config_id == config_x, pair_columns]
+y_df = plot_long[plot_long$config_id == config_y, pair_columns]
 colnames(x_df)[colnames(x_df) == "cor"] = "cor_x"
 colnames(y_df)[colnames(y_df) == "cor"] = "cor_y"
 
-# Match the same dataset-cell_type-method pairs between the two configurations
+# The two truth profiles can yield different evaluable and contributing gene counts.
 plot_df = merge(
   x_df,
   y_df,
-  by = c("dataset", "cell_type", "method", "source_type")
+  by = c("dataset", "cell_type", "method", "source_type"),
+  suffixes = paste0("_", c(config_x, config_y))
 )
 
 annotation = aggregate(
@@ -285,7 +284,7 @@ p = ggplot(plot_df, aes(x = cor_x, y = cor_y)) +
 
 rm(
   summary_list, summary_df, eval_configs, dataset_info,
-  config_keep, plot_source, method_df, baseline_df, plot_long,
+  config_keep, plot_source, summary_columns, method_df, baseline_df, plot_long, pair_columns,
   x_df, y_df, annotation, ctse_order, baseline_order, method_levels,
   abundance_labels
 )
@@ -313,8 +312,10 @@ ggsave(
 
 source_data_dir = file.path(repo_root, "visualization", "Source_data")
 
-colnames(plot_df)[colnames(plot_df) == "cor_x"] = "cor_config01"
-colnames(plot_df)[colnames(plot_df) == "cor_y"] = "cor_config02"
+colnames(plot_df)[colnames(plot_df) == "cor_x"] = paste0("cor_", config_x)
+colnames(plot_df)[colnames(plot_df) == "cor_y"] = paste0("cor_", config_y)
+count_columns = grep("^n_genes_", names(plot_df), value = TRUE)
+plot_df = plot_df[, c(setdiff(names(plot_df), count_columns), count_columns)]
 
 write.table(
   plot_df,

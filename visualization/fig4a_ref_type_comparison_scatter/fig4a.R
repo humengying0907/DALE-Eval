@@ -149,7 +149,10 @@ wcpm_df = bind_rows(wcpm_summary_list, .id = "dataset") %>%
     group,
     indep_cor = .data[[paste0(metric_col, "_config01")]],
     self_cor = .data[[paste0(metric_col, "_config07")]],
-    data_generation = "wcpm"
+    data_generation = "wcpm",
+    n_genes_evaluable,
+    n_genes_used_for_avg_cor_indep = n_genes_used_for_avg_cor_config01,
+    n_genes_used_for_avg_cor_self = n_genes_used_for_avg_cor_config07
   ) %>%
   filter(
     is.finite(indep_cor),
@@ -171,7 +174,10 @@ sumcount_df = bind_rows(sumcount_summary_list, .id = "dataset") %>%
     group,
     indep_cor = .data[[paste0(metric_col, "_config02")]],
     self_cor = .data[[paste0(metric_col, "_config08")]],
-    data_generation = "sumcount"
+    data_generation = "sumcount",
+    n_genes_evaluable,
+    n_genes_used_for_avg_cor_indep = n_genes_used_for_avg_cor_config02,
+    n_genes_used_for_avg_cor_self = n_genes_used_for_avg_cor_config08
   ) %>%
   filter(
     is.finite(indep_cor),
@@ -361,9 +367,9 @@ ggsave(
 
 source_data_dir = file.path(repo_root, "visualization", "Source_data")
 
-# Export the same paired observations passed to ggplot
+# Both references share the evaluable set but can have different finite correlations.
 write.table(
-  plot_df,
+  relocate(plot_df, starts_with("n_genes_"), .after = last_col()),
   file = file.path(source_data_dir, "fig4a_source_data.txt"),
   sep = "\t",
   quote = F,

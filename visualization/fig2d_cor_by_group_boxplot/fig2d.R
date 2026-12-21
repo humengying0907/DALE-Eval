@@ -123,7 +123,9 @@ method_df = plot_source %>%
     group,
     method,
     cor = .data[[metric_col]],
-    source_type = "CTSE method"
+    source_type = "CTSE method",
+    n_genes_evaluable,
+    n_genes_used_for_avg_cor
   )
 
 # Read baseline method rows and keep the dataset/cell-type/group combinations
@@ -144,7 +146,9 @@ if (length(baseline_include) > 0) {
         match(method, unname(baseline_include))
       ],
       cor = .data[[metric_col]],
-      source_type = "Bulk baseline"
+      source_type = "Bulk baseline",
+      n_genes_evaluable,
+      n_genes_used_for_avg_cor
     )
 }
 
@@ -330,8 +334,9 @@ ggsave(
 
 source_data_dir = file.path(repo_root, "visualization", "Source_data")
 
+# Each method and baseline has its own evaluable genes and finite correlations.
 write.table(
-  plot_df,
+  relocate(plot_df, n_genes_evaluable, n_genes_used_for_avg_cor, .after = last_col()),
   file = file.path(source_data_dir, "fig2d_source_data.txt"),
   sep = "\t",
   quote = F,
