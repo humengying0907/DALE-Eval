@@ -52,7 +52,7 @@ panel_height_cm = 3
 figure_width = 15
 figure_height = 4
 
-# output_dir = "/Users/humengying0907/Desktop/Visualization/FigureSN2b_InstaPrism_vs_BayesPrism_barplot"
+# output_dir = "/Users/humengying0907/Desktop/Visualization/FigureSN1b_InstaPrism_vs_BayesPrism_barplot"
 # dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 output_dir = "./"
 export_figure = TRUE
@@ -67,7 +67,7 @@ source(repository_helper[file.exists(repository_helper)][1L])
 repo_root = find_repo_root()
 rm(repository_helper)
 source_data_dir = file.path(repo_root, "visualization", "Source_data")
-source_data_path = file.path(source_data_dir, "figSN2_source_data.txt")
+source_data_path = file.path(source_data_dir, "figSN1_source_data.txt")
 
 
 ## load shared source data ----
@@ -81,7 +81,7 @@ source_data = if (file.exists(source_data_path)) {
 if (!"sd_cor" %in% names(source_data)) {
   stop(
     "Shared source data with an sd_cor column required: ", source_data_path, "\n",
-    "Run visualization/FigureSN2a_InstaPrism_vs_BayesPrism_lineplot/FigureSN2a.R ",
+    "Run visualization/FigureSN1a_InstaPrism_vs_BayesPrism_lineplot/FigureSN1a.R ",
     "with export_source_data = TRUE first.",
     call. = FALSE
   )
@@ -208,7 +208,7 @@ rm(pd)
 
 if (export_figure) {
   ggsave(
-    file.path(output_dir, "FigureSN2b_InstaPrism_vs_BayesPrism.pdf"),
+    file.path(output_dir, "FigureSN1b_InstaPrism_vs_BayesPrism.pdf"),
     plot = p_out,
     width = figure_width,
     height = figure_height

@@ -14,8 +14,8 @@
 # both heatmaps are additionally annotated by hallmark sample cor; it averages within-sample Hallmark correlations within each cell type, then the six cell-type means equally
 # both heatmaps use the same method order, ranked by decreasing Hallmark sample-correlation mean
 
-# figSN1c_ssgsea_scores.txt stores sample-level program scores
-# figSN1c_source_data.txt stores heatmap values; figSN1c_sample_cor_source_data.txt stores Hallmark sample correlations
+# figSN2c_ssgsea_scores.txt stores sample-level program scores
+# figSN2c_source_data.txt stores heatmap values; figSN2c_sample_cor_source_data.txt stores Hallmark sample correlations
 
 library(dplyr)
 library(tidyr)
@@ -71,7 +71,7 @@ top_boxplot_height_cm = 2
 figure_width = 14
 figure_height = 8
 
-# output_dir = "/Users/humengying0907/Desktop/Visualization/FigureSN1c_pathway_correlation"
+# output_dir = "/Users/humengying0907/Desktop/Visualization/FigureSN2c_pathway_correlation"
 # dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 output_dir = "./"
 
@@ -89,9 +89,9 @@ repo_root = find_repo_root()
 rm(repository_helper)
 obj_dir = file.path(repo_root, "Benchmarking_obj", dataset_name)
 source_data_dir = file.path(repo_root, "visualization", "Source_data")
-source_data_path = file.path(source_data_dir, "figSN1c_source_data.txt")
-ssgsea_score_path = file.path(source_data_dir, "figSN1c_ssgsea_scores.txt")
-sample_cor_source_path = file.path(source_data_dir, "figSN1c_sample_cor_source_data.txt")
+source_data_path = file.path(source_data_dir, "figSN2c_source_data.txt")
+ssgsea_score_path = file.path(source_data_dir, "figSN2c_ssgsea_scores.txt")
+sample_cor_source_path = file.path(source_data_dir, "figSN2c_sample_cor_source_data.txt")
 program_gene_path = file.path(
   repo_root, "other_source_data", "BRCA_Bassez2021_celltype_program_genes.tsv"
 )
@@ -532,7 +532,7 @@ if (export_source_data) {
 
 if (export_figure) {
   pdf(
-    file.path(output_dir, "FigureSN1c_pathway_correlation.pdf"),
+    file.path(output_dir, "FigureSN2c_pathway_correlation.pdf"),
     width = figure_width,
     height = figure_height
   )

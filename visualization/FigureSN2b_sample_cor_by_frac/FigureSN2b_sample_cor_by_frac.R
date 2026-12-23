@@ -61,7 +61,7 @@ panel_height_cm = 2.8
 figure_width = 9
 figure_height = 5
 
-# output_dir = "/Users/humengying0907/Desktop/Visualization/FigureSN1b_sample_cor_by_frac"
+# output_dir = "/Users/humengying0907/Desktop/Visualization/FigureSN2b_sample_cor_by_frac"
 # dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 output_dir = "./"
 
@@ -227,7 +227,7 @@ source_data_dir = file.path(repo_root, "visualization", "Source_data")
 if (export_source_data) {
   write.table(
     source_data,
-    file = file.path(source_data_dir, "figSN1b_source_data.txt"),
+    file = file.path(source_data_dir, "figSN2b_source_data.txt"),
     sep = "\t",
     quote = FALSE,
     row.names = FALSE,
@@ -240,7 +240,7 @@ if (export_source_data) {
 
 if (export_figure) {
   ggsave(
-    file.path(output_dir, "FigSN1b_sample_cor_by_frac.pdf"),
+    file.path(output_dir, "FigSN2b_sample_cor_by_frac.pdf"),
     plot = p_out,
     width = figure_width,
     height = figure_height

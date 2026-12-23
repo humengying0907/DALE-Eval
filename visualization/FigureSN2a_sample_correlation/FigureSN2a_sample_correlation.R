@@ -98,7 +98,7 @@ panel_height_cm = 3.5
 figure_width = 12
 figure_height = 5
 
-# output_dir = "/Users/humengying0907/Desktop/Visualization/FigureSN1_sample_correlation"
+# output_dir = "/Users/humengying0907/Desktop/Visualization/FigureSN2_sample_correlation"
 # dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 output_dir = "./"
 
@@ -494,7 +494,7 @@ source_data_dir = file.path(repo_root, "visualization", "Source_data")
 if (export_source_data) {
   write.table(
     source_data,
-    file = file.path(source_data_dir, "figSN1a_source_data.txt"),
+    file = file.path(source_data_dir, "figSN2a_source_data.txt"),
     sep = "\t",
     quote = FALSE,
     row.names = FALSE,
@@ -507,7 +507,7 @@ if (export_source_data) {
 
 if (export_figure) {
   ggsave(
-    file.path(output_dir, "FigureSN1a_sample_correlation.pdf"),
+    file.path(output_dir, "FigureSN2a_sample_correlation.pdf"),
     plot = p_out,
     width = figure_width,
     height = figure_height

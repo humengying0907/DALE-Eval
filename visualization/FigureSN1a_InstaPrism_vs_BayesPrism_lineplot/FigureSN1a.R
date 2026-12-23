@@ -76,7 +76,7 @@ panel_width_cm = 3
 panel_height_cm = 2.6
 
 
-# output_dir = "/Users/humengying0907/Desktop/Visualization/FigureSN2a_InstaPrism_vs_BayesPrism_lineplot"
+# output_dir = "/Users/humengying0907/Desktop/Visualization/FigureSN1a_InstaPrism_vs_BayesPrism_lineplot"
 # dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 output_dir = "./"
 
@@ -93,7 +93,7 @@ source(repository_helper[file.exists(repository_helper)][1L])
 repo_root = find_repo_root()
 rm(repository_helper)
 source_data_dir = file.path(repo_root, "visualization", "Source_data")
-source_data_path = file.path(source_data_dir, "figSN2_source_data.txt")
+source_data_path = file.path(source_data_dir, "figSN1_source_data.txt")
 
 
 ## load or calculate shared source data ----
@@ -121,7 +121,7 @@ if (rebuild_source_data) {
   source_rows = list()
 
   for (dataset_name in source_dataset_include) {
-    message("Preparing figSN2 source data: ", dataset_name)
+    message("Preparing figSN1 source data: ", dataset_name)
     paths = resolve_deconv_paths(dataset_name, config_include, repo_root = repo_root)
     cor_by_method = list(
       InstaPrism = read_summary_numeric_matrix(file.path(
@@ -326,7 +326,7 @@ rm(plot_one, pd)
 
 if (export_figure) {
   ggsave(
-    file.path(output_dir, "FigureSN2a_InstaPrism_vs_BayesPrism.pdf"),
+    file.path(output_dir, "FigureSN1a_InstaPrism_vs_BayesPrism.pdf"),
     plot = p_out,
     width = 10,
     height = 6
@@ -336,7 +336,7 @@ if (export_figure) {
 ## export shared source data ----
 
 if (export_source_data && rebuild_source_data) {
-  temporary_source_data = tempfile(".figSN2_source_data-", tmpdir = source_data_dir)
+  temporary_source_data = tempfile(".figSN1_source_data-", tmpdir = source_data_dir)
   tryCatch({
     write.table(
       source_data,

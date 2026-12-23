@@ -469,11 +469,11 @@ visualization/
 ├── FigureS6_expression_specificity_by_top_n/
 ├── FigureS7_csDEG_truth_overlap/
 ├── FigureS8_sample_filtering_benefit_lineplot/
-├── FigureSN1a_sample_correlation/
-├── FigureSN1b_sample_cor_by_frac/
-├── FigureSN1c_pathway_correlation/
-├── FigureSN2a_InstaPrism_vs_BayesPrism_lineplot/
-├── FigureSN2b_InstaPrism_vs_BayesPrism_barplot/
+├── FigureSN1a_InstaPrism_vs_BayesPrism_lineplot/
+├── FigureSN1b_InstaPrism_vs_BayesPrism_barplot/
+├── FigureSN2a_sample_correlation/
+├── FigureSN2b_sample_cor_by_frac/
+├── FigureSN2c_pathway_correlation/
 ├── FigureSN3a_coarse_refined_PBMC_lineplot/
 ├── FigureSN3b_higher_granularity_frac_cor/
 ├── FigureSN3c_coarse_refined_PBMC_heatmap/
@@ -536,12 +536,12 @@ visualization/
     ├── figS5_celltype_pairwise_cor_source_data.txt
     ├── figS7_source_data.txt
     ├── figS8_source_data.txt
-    ├── figSN1a_source_data.txt
-    ├── figSN1b_source_data.txt
-    ├── figSN1c_sample_cor_source_data.txt
-    ├── figSN1c_source_data.txt
-    ├── figSN1c_ssgsea_scores.txt
-    ├── figSN2_source_data.txt
+    ├── figSN1_source_data.txt
+    ├── figSN2a_source_data.txt
+    ├── figSN2b_source_data.txt
+    ├── figSN2c_sample_cor_source_data.txt
+    ├── figSN2c_source_data.txt
+    ├── figSN2c_ssgsea_scores.txt
     ├── figSN3a_source_data.txt
     ├── figSN3b_fraction_source_data.txt
     ├── figSN3b_source_data.txt
